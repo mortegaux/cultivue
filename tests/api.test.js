@@ -350,6 +350,53 @@ describe('Devices API', function () {
     assert.ok(res.body.length >= 2);
   });
 
+  // Sensor ingestion validation (#27)
+  it('POST /api/sensor/readings rejects invalid batch items with 400', async function () {
+    const keyRes = await request.post(`/api/devices/${deviceId}/keys`)
+      .set('Cookie', cookie)
+      .send({ label: 'sensor-key-2' });
+    const apiKey = keyRes.body.raw_key;
+
+    // Missing metric_id
+    let res = await request.post('/api/sensor/readings')
+      .set('X-API-Key', apiKey)
+      .send({ readings: [{ value: 6.2 }] });
+    assert.strictEqual(res.status, 400);
+    assert.match(res.body.error, /metric_id/);
+
+    // Non-numeric value
+    res = await request.post('/api/sensor/readings')
+      .set('X-API-Key', apiKey)
+      .send({ readings: [{ metric_id: 'ph', value: 'abc' }] });
+    assert.strictEqual(res.status, 400);
+    assert.match(res.body.error, /value/);
+
+    // Invalid recorded_at
+    res = await request.post('/api/sensor/readings')
+      .set('X-API-Key', apiKey)
+      .send({ readings: [{ metric_id: 'ph', value: 6.2, recorded_at: 'not-a-date' }] });
+    assert.strictEqual(res.status, 400);
+    assert.match(res.body.error, /recorded_at/);
+
+    // Empty batch
+    res = await request.post('/api/sensor/readings')
+      .set('X-API-Key', apiKey)
+      .send({ readings: [] });
+    assert.strictEqual(res.status, 400);
+
+    // A valid batch is still accepted and preserves recorded_at
+    res = await request.post('/api/sensor/readings')
+      .set('X-API-Key', apiKey)
+      .send({ readings: [{ metric_id: 'ph', value: 6.2, recorded_at: '2026-01-15T10:00:00Z' }] });
+    assert.strictEqual(res.status, 201);
+    assert.strictEqual(res.body.readings[0].recorded_at, '2026-01-15T10:00:00.000Z');
+  });
+
+  it('GET /api/sensor/readings/:deviceId returns 404 for unknown device', async function () {
+    const res = await request.get('/api/sensor/readings/00000000-0000-4000-8000-000000000000').set('Cookie', cookie);
+    assert.strictEqual(res.status, 404);
+  });
+
   it('DELETE /api/devices/:id', async function () {
     const res = await request.delete(`/api/devices/${deviceId}`).set('Cookie', cookie);
     assert.strictEqual(res.status, 200);

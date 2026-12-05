@@ -108,16 +108,25 @@ router.post('/sensor/readings', sensorLimiter, (req, res) => {
   if (readings.length === 0) return res.status(400).json({ error: 'No readings provided' });
   if (readings.length > 100) return res.status(400).json({ error: 'Max 100 readings per batch' });
 
-  const results = [];
-  for (const r of readings) {
+  // Validate the whole batch before inserting anything (#27): devices get an
+  // explicit error instead of silently dropped readings or accepted: 0.
+  const parsed = [];
+  for (let i = 0; i < readings.length; i++) {
+    const r = readings[i] || {};
     const metricId = V.reqStr(r.metric_id, 100);
+    if (!metricId) return res.status(400).json({ error: `Reading ${i}: metric_id is required` });
     const value = V.num(r.value, -1e9, 1e9);
-    const recordedAt = V.isoDate(r.recorded_at);
-    if (!metricId || value == null) continue;
-
-    const reading = createSensorReading(auth.device_id, metricId, value, recordedAt);
-    results.push(reading);
+    if (value == null) return res.status(400).json({ error: `Reading ${i}: value must be a number` });
+    let recordedAt;
+    if (r.recorded_at != null && r.recorded_at !== '') {
+      recordedAt = V.isoDate(r.recorded_at);
+      if (!recordedAt) return res.status(400).json({ error: `Reading ${i}: recorded_at is not a valid ISO date` });
+    }
+    parsed.push({ metricId, value, recordedAt });
   }
+
+  const results = parsed.map(({ metricId, value, recordedAt }) =>
+    createSensorReading(auth.device_id, metricId, value, recordedAt));
 
   if (results.length > 0) {
     fireWebhook('sensor_reading', { device_id: auth.device_id, device_name: auth.device_name, readings: results }).catch(() => {});
@@ -128,6 +137,7 @@ router.post('/sensor/readings', sensorLimiter, (req, res) => {
 
 router.get('/sensor/readings/:deviceId', requireAuth, (req, res) => {
   if (!V.isUUID(req.params.deviceId)) return res.status(400).json({ error: 'Invalid ID' });
+  if (!getDevice(req.params.deviceId)) return res.status(404).json({ error: 'Device not found' });
   const limit = V.int(req.query.limit, 1, 1000) || 100;
   const offset = V.int(req.query.offset, 0, 100000) || 0;
   const metricId = V.str(req.query.metric_id, 100);
