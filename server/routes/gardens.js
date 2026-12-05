@@ -143,7 +143,7 @@ router.get('/dashboard/stats', requireAuth, (req, res) => {
       const severity = (val >= m.ideal_min * 0.8 && val <= m.ideal_max * 1.2) ? 'warn' : 'bad';
       environmentAlerts.push({
         garden_id: garden.id, garden_name: garden.name,
-        metric_name: m.name, value: val, unit: m.unit_metric || '',
+        metric_id: m.id, metric_name: m.name, value: val, unit: m.unit_metric || '',
         ideal_min: m.ideal_min, ideal_max: m.ideal_max,
         severity, timestamp: latestLog.timestamp
       });

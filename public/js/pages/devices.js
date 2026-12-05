@@ -1,4 +1,4 @@
-import { esc, toast } from '../utils.js';
+import { esc, toast, formatDate } from '../utils.js';
 import { showModal, closeModal } from '../components/overlays.js';
 import { state } from '../state.js';
 import { renderPage } from '../app.js';
@@ -114,7 +114,7 @@ async function showDeviceKeysModal(deviceId) {
         <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--border-color)">
           <div>
             <strong>${esc(k.label)}</strong> (<code>${esc(k.key_prefix)}...</code>)
-            <div style="font-size:0.75rem; color:var(--text-tertiary)">Created: ${new Date(k.created_at).toLocaleDateString()}</div>
+            <div style="font-size:0.75rem; color:var(--text-tertiary)">Created: ${formatDate(k.created_at)}</div>
           </div>
           <button class="btn btn-danger btn-sm" type="button" data-delete-key="${k.id}">Revoke</button>
         </div>

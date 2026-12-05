@@ -1,4 +1,5 @@
 import { timeGreeting, esc, getSeasonContext, formatDateTime, STAGE_COLORS, formatStage, getAvailableMetrics, computeGardenHealthStatus, getGardenCategory, CATEGORY_COLORS, CATEGORY_ICONS, getGardenTypeDisplay, isOverdueDate, formatDate, makeKeyboardButton } from '../utils.js';
+import { formatMetricValue, toDisplayNumber, displayUnit } from '../units.js';
 import { state } from '../state.js';
 import { showAddLogModalGlobal } from './logs.js';
 import { showAddPlantModal } from './plants.js';
@@ -11,6 +12,28 @@ import { showTaskDetailModal } from './tasks.js';
 // ============================================
 // === DASHBOARD
 // ============================================
+
+// Look up a metric definition for an environment alert (falls back gracefully
+// if the metric id is unknown, e.g. older cached payloads).
+function alertMetricDef(a) {
+  return (state.metrics || []).find(m => m.id === a.metric_id) || null;
+}
+
+// Convert an alert's stored (canonical) value to the display unit system.
+function formatAlertValue(a) {
+  const def = alertMetricDef(a);
+  if (!def) return `${a.value}${a.unit ? esc(a.unit) : ''}`;
+  return formatMetricValue(a.value, def);
+}
+
+// Convert an alert's ideal range to the display unit system.
+function formatAlertRange(a) {
+  const def = alertMetricDef(a);
+  if (!def) return `${a.ideal_min}–${a.ideal_max}`;
+  const unit = displayUnit(def);
+  return `${toDisplayNumber(a.ideal_min, def)}–${toDisplayNumber(a.ideal_max, def)}${unit ? ' ' + unit : ''}`;
+}
+
 async function renderDashboard(main) {
   main.innerHTML = `
     <header class="page-header">
@@ -59,7 +82,7 @@ async function renderDashboard(main) {
           <div class="alert-item alert-${a.severity}" data-garden-id="${a.garden_id}">
             <span class="health-dot health-${a.severity}"></span>
             <span class="alert-garden">${esc(a.garden_name)}</span>
-            <span class="alert-detail">${esc(a.metric_name)}: ${a.value}${a.unit ? esc(a.unit) : ''} <span class="alert-range">(ideal ${a.ideal_min}–${a.ideal_max})</span></span>
+            <span class="alert-detail">${esc(a.metric_name)}: ${formatAlertValue(a)} <span class="alert-range">(ideal ${formatAlertRange(a)})</span></span>
             <span class="alert-time">${formatDateTime(a.timestamp)}</span>
           </div>
         `).join('')}</div></div>
@@ -196,7 +219,7 @@ async function renderDashboard(main) {
         </div>
       `).join('')}</div></div>`;
     }
-  } catch (err) {
+  } catch {
     const container = document.getElementById('dashboardContent');
     if (container) container.innerHTML = '<p class="empty-text">Failed to load dashboard data.</p>';
   }

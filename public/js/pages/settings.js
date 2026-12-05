@@ -8,6 +8,22 @@ import { showModal, closeModal } from '../components/overlays.js';
 // ============================================
 // === SETTINGS
 // ============================================
+
+// Common IANA timezones for the settings selector. Always includes the
+// currently-configured value even if it is not in the curated list.
+const COMMON_TIMEZONES = [
+  'Pacific/Honolulu', 'America/Anchorage', 'America/Los_Angeles', 'America/Denver',
+  'America/Chicago', 'America/New_York', 'America/Sao_Paulo', 'Europe/London',
+  'Europe/Paris', 'Europe/Berlin', 'Europe/Moscow', 'Asia/Dubai', 'Asia/Kolkata',
+  'Asia/Singapore', 'Asia/Tokyo', 'Australia/Sydney', 'Pacific/Auckland', 'UTC'
+];
+
+function buildTimezoneOptions(current) {
+  const list = [...COMMON_TIMEZONES];
+  if (current && !list.includes(current)) list.unshift(current);
+  return list.map(tz => `<option value="${esc(tz)}"${tz === current ? ' selected' : ''}>${esc(tz.replace(/_/g, ' '))}</option>`).join('');
+}
+
 async function renderSettings(main) {
   const isDark = state.theme === 'dark';
   const isAdmin = state.user?.is_admin;
@@ -63,6 +79,10 @@ async function renderSettings(main) {
           <div class="settings-item">
             <div><div class="settings-item-label">Default Units</div><div class="settings-item-desc">${settings.default_units === 'imperial' ? 'Imperial (°F, in)' : 'Metric (°C, cm)'}</div></div>
             <button class="btn btn-secondary btn-sm" type="button" id="editUnitsBtn">Change</button>
+          </div>
+          <div class="settings-item">
+            <div><div class="settings-item-label">Timezone</div><div class="settings-item-desc">${esc(settings.timezone || 'Browser local')} — affects all timestamps and charts</div></div>
+            <select id="settingsTimezoneSelect" aria-label="Timezone" style="min-width:200px">${buildTimezoneOptions(settings.timezone)}</select>
           </div>
           <div class="settings-item">
             <div><div class="settings-item-label">USDA Hardiness Zone</div><div class="settings-item-desc">Zone ${parseInt(settings.usda_zone, 10) || 7} — affects planting calendar recommendations</div></div>
@@ -179,10 +199,13 @@ async function renderSettings(main) {
     document.getElementById('editUnitsBtn')?.addEventListener('click', () => {
       const current = settings.default_units === 'imperial' ? 'imperial' : 'metric';
       const newUnits = current === 'metric' ? 'imperial' : 'metric';
-      API.updateSetting('default_units', newUnits).then(() => { toast(`Units changed to ${newUnits}`); renderPage(); });
+      API.updateSetting('default_units', newUnits).then(() => { state.settings.default_units = newUnits; toast(`Units changed to ${newUnits}`); renderPage(); });
     });
     document.getElementById('settingsZoneSelect')?.addEventListener('change', (e) => {
       API.updateSetting('usda_zone', e.target.value).then(() => { toast(`Zone updated to ${e.target.value}`); renderPage(); });
+    });
+    document.getElementById('settingsTimezoneSelect')?.addEventListener('change', (e) => {
+      API.updateSetting('timezone', e.target.value).then(() => { state.settings.timezone = e.target.value; toast('Timezone updated'); renderPage(); });
     });
     loadUsersPanel();
     loadAuditPanel();

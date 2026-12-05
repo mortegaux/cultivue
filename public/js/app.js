@@ -50,18 +50,20 @@ async function enterApp() {
   setupNav();
   renderUserBadge();
   try {
-    const [gardens, types, metrics, locations, seeds] = await Promise.all([
+    const [gardens, types, metrics, locations, seeds, settings] = await Promise.all([
       API.getGardens().catch(() => []),
       API.getGardenTypes().catch(() => []),
       API.getMetrics().catch(() => []),
       API.getLocations().catch(() => []),
       API.getSeeds().catch(() => []),
+      API.getSettings().catch(() => ({})),
     ]);
     state.gardens = gardens;
     state.gardenTypes = types;
     state.metrics = metrics;
     state.locations = locations;
     state.seeds = seeds;
+    state.settings = settings || {};
     if (state.gardens.length && !state.selectedGardenId) {
       state.selectedGardenId = state.gardens[0].id;
     }

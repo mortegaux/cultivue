@@ -1,5 +1,6 @@
 import { state } from '../state.js';
 import { getGardenCategory, CATEGORY_COLORS, CATEGORY_ICONS, todayLocal, esc, getGardenTypeDisplay, daysAgo, getAvailableMetrics, formatDateTime, toast } from '../utils.js';
+import { formatMetricValue, toCanonicalValue, toDisplayNumber, displayUnit, getTz } from '../units.js';
 import { renderPage, getSelectedGarden } from '../app.js';
 import { showModal, closeModal } from '../components/overlays.js';
 
@@ -157,22 +158,23 @@ function renderLogsChart(logs, metric, availableMetrics) {
   const colors = { ph: '#0ea5e9', ppm: '#10b981', water_temp: '#f59e0b' };
   const color = colors[metric] || '#8b5cf6';
 
-  const datasets = [{ label: metricDef?.name || metric, data: valid.map(getData), borderColor: color, backgroundColor: color + '18', fill: true, tension: 0.3, pointRadius: 4, pointBackgroundColor: color }];
+  const datasets = [{ label: metricDef?.name || metric, data: valid.map(l => toDisplayNumber(getData(l), metricDef)), borderColor: color, backgroundColor: color + '18', fill: true, tension: 0.3, pointRadius: 4, pointBackgroundColor: color }];
 
-  // Add ideal range band if available
+  // Add ideal range band if available (converted to display units)
   const annotations = {};
   if (metricDef?.ideal_min != null && metricDef?.ideal_max != null) {
     annotations.idealRange = {
-      type: 'box', yMin: metricDef.ideal_min, yMax: metricDef.ideal_max,
+      type: 'box', yMin: toDisplayNumber(metricDef.ideal_min, metricDef), yMax: toDisplayNumber(metricDef.ideal_max, metricDef),
       backgroundColor: 'rgba(16, 185, 129, 0.08)', borderColor: 'rgba(16, 185, 129, 0.3)', borderWidth: 1
     };
   }
 
+  const tz = getTz();
   state.logsChart = new Chart(canvas, {
     type: 'line',
-    data: { labels: valid.map(l => new Date(l.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })), datasets },
+    data: { labels: valid.map(l => new Date(l.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(tz ? { timeZone: tz } : {}) })), datasets },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
-      scales: { x: { grid: { display: false } }, y: { grid: { color: 'rgba(0,0,0,0.05)' } } } }
+      scales: { x: { grid: { display: false } }, y: { grid: { color: 'rgba(0,0,0,0.05)' }, title: { display: !!displayUnit(metricDef), text: displayUnit(metricDef) } } } }
   });
 }
 
@@ -185,9 +187,9 @@ function renderLogsList(logs, availableMetrics) {
     const md = log.metric_data || {};
     const metricValues = displayMetrics.map(m => {
       const val = md[m.id] ?? (m.id === 'ph' ? log.ph : m.id === 'ppm' ? log.ppm : m.id === 'water_temp' ? log.water_temp : null);
-      const formatted = val != null ? (typeof val === 'number' && m.decimal_places != null ? val.toFixed(m.decimal_places) : val) : '--';
+      const formatted = val != null ? formatMetricValue(val, m) : '--';
       const inRange = val != null && m.ideal_min != null && m.ideal_max != null ? (val >= m.ideal_min && val <= m.ideal_max ? 'good' : val >= m.ideal_min * 0.8 && val <= m.ideal_max * 1.2 ? 'warn' : 'bad') : '';
-      return `<div class="log-item-value ${inRange ? 'health-' + inRange : ''}"><div class="val">${formatted}${m.unit_metric && val != null ? m.unit_metric : ''}</div><div class="label">${esc(m.name)}</div></div>`;
+      return `<div class="log-item-value ${inRange ? 'health-' + inRange : ''}"><div class="val">${formatted}</div><div class="label">${esc(m.name)}</div></div>`;
     }).join('');
     return `<div class="log-item">
       <div class="log-item-date">${formatDateTime(log.timestamp)}</div>
@@ -233,14 +235,16 @@ async function showAddLogModal(garden) {
   const availableMetrics = await getAvailableMetrics(garden);
 
   const fieldsHtml = availableMetrics.map(m => {
-    const hint = m.ideal_min != null && m.ideal_max != null ? `Ideal: ${m.ideal_min}-${m.ideal_max}${m.unit_metric ? ' ' + m.unit_metric : ''}` : '';
+    const hint = m.ideal_min != null && m.ideal_max != null ? `Ideal: ${toDisplayNumber(m.ideal_min, m)}-${toDisplayNumber(m.ideal_max, m)}${displayUnit(m) ? ' ' + displayUnit(m) : ''}` : '';
+    const dispMin = m.min_value != null ? toDisplayNumber(m.min_value, m) : null;
+    const dispMax = m.max_value != null ? toDisplayNumber(m.max_value, m) : null;
     if (m.data_type === 'text') {
       return `<div class="form-group"><label for="log-${m.id}">${esc(m.name)}${m.is_required ? ' <span class="required" aria-hidden="true">*</span>' : ''}</label>
         <input class="form-input" id="log-${m.id}" name="${m.id}" placeholder="${esc(m.name)}" ${m.is_required ? 'required aria-required="true"' : ''}>
         ${hint ? `<div class="form-hint">${hint}</div>` : ''}</div>`;
     }
     return `<div class="form-group"><label for="log-${m.id}">${esc(m.name)}${m.is_required ? ' <span class="required" aria-hidden="true">*</span>' : ''}</label>
-      <input class="form-input" id="log-${m.id}" name="${m.id}" type="number" step="${m.decimal_places > 0 ? '0.' + '0'.repeat(m.decimal_places - 1) + '1' : '1'}" ${m.min_value != null ? `min="${m.min_value}"` : ''} ${m.max_value != null ? `max="${m.max_value}"` : ''} ${m.is_required ? 'required aria-required="true"' : ''}>
+      <input class="form-input" id="log-${m.id}" name="${m.id}" type="number" step="${m.decimal_places > 0 ? '0.' + '0'.repeat(m.decimal_places - 1) + '1' : '1'}" ${dispMin != null ? `min="${dispMin}"` : ''} ${dispMax != null ? `max="${dispMax}"` : ''} ${m.is_required ? 'required aria-required="true"' : ''}>
       ${hint ? `<div class="form-hint">${hint}</div>` : ''}</div>`;
   });
 
@@ -262,7 +266,8 @@ async function showAddLogModal(garden) {
     for (const m of availableMetrics) {
       const val = fd.get(m.id);
       if (val !== null && val !== '') {
-        metricData[m.id] = m.data_type === 'text' ? val : parseFloat(val);
+        // Convert from display units back to canonical (metric) for storage.
+        metricData[m.id] = m.data_type === 'text' ? val : toCanonicalValue(parseFloat(val), m);
       }
     }
     try {

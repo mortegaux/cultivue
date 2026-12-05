@@ -1,4 +1,5 @@
 import { state } from './state.js';
+import { getTz } from './units.js';
 
 // === Screen reader announcer ===
 function announce(msg) {
@@ -53,23 +54,29 @@ function esc(str) {
     .replace(/'/g, '&#39;');
 }
 
-// Today's date as YYYY-MM-DD in *local* time. (new Date().toISOString()
-// is UTC — after 7pm Central it returns tomorrow's date.)
+// Today's date as YYYY-MM-DD in the *configured* timezone (browser-local when
+// unset). (new Date().toISOString() is UTC — after 7pm Central it returns
+// tomorrow's date.)
 function todayLocal() {
+  const tz = getTz();
+  if (tz) {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  }
   const n = new Date();
   return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
 }
 
 function formatDate(iso) {
   if (!iso) return '--';
-  // Date-only values (YYYY-MM-DD) must be parsed as a local calendar date.
-  // new Date("2026-10-08") parses as UTC midnight, which renders as the
-  // previous day in western timezones. Handles legacy full-ISO too.
+  // Date-only values (YYYY-MM-DD) are calendar dates: format the components
+  // directly so timezone conversion can never shift the day.
   const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (m) {
-    return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${months[+m[2] - 1]} ${+m[3]}, ${m[1]}`;
   }
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const tz = getTz();
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', ...(tz ? { timeZone: tz } : {}) });
 }
 
 // Extract YYYY-MM-DD from a stored date for <input type="date"> prefill.
@@ -89,11 +96,15 @@ function isOverdueDate(dateStr) {
 
 function formatDateTime(iso) {
   if (!iso) return '--';
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const tz = getTz();
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', ...(tz ? { timeZone: tz } : {}) });
 }
 
 function timeGreeting() {
-  const h = new Date().getHours();
+  const tz = getTz();
+  const h = tz
+    ? Number(new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', hour12: false }).format(new Date()))
+    : new Date().getHours();
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 }
 

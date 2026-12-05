@@ -1,6 +1,7 @@
 import { loadGardens, navigateTo, renderPage } from '../app.js';
 import { state } from '../state.js';
 import { getGardenCategory, CATEGORY_COLORS, CATEGORY_ICONS, esc, getGardenTypeDisplay, daysAgo, getAvailableMetrics, formatDateTime, formatDate, toast, SYSTEM_TYPES, PLANT_TYPES } from '../utils.js';
+import { toDisplayNumber, displayUnit } from '../units.js';
 import { showAddPlantModal, renderPlantsGrid } from './plants.js';
 import { showAddLogModal, renderLogsChart, renderLogsList } from './logs.js';
 import { showAddTaskModal, renderTasksList } from './tasks.js';
@@ -82,11 +83,13 @@ async function renderGardenDetailPage(main, garden) {
     const pills = availMetrics.map(m => {
       const val = md[m.id] ?? null;
       if (val == null) return '';
-      const formatted = typeof val === 'number' && m.decimal_places != null ? val.toFixed(m.decimal_places) : val;
+      const shown = toDisplayNumber(val, m);
+      const formatted = typeof shown === 'number' && m.decimal_places != null ? shown.toFixed(m.decimal_places) : shown;
+      const unit = displayUnit(m);
       const inRange = m.ideal_min != null && m.ideal_max != null
         ? (val >= m.ideal_min && val <= m.ideal_max ? 'good' : val >= m.ideal_min * 0.8 && val <= m.ideal_max * 1.2 ? 'warn' : 'bad')
         : '';
-      return `<div class="reading-pill"><span class="health-dot ${inRange ? 'health-' + inRange : ''}"></span><span class="reading-val">${formatted}</span>${m.unit_metric ? `<span class="reading-unit">${esc(m.unit_metric)}</span>` : ''}<span class="reading-name">${esc(m.name)}</span></div>`;
+      return `<div class="reading-pill"><span class="health-dot ${inRange ? 'health-' + inRange : ''}"></span><span class="reading-val">${formatted}</span>${unit ? `<span class="reading-unit">${esc(unit)}</span>` : ''}<span class="reading-name">${esc(m.name)}</span></div>`;
     }).filter(Boolean).join('');
     if (pills) {
       latestReadingHtml = `<div class="garden-latest-reading">
