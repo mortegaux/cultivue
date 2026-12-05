@@ -112,7 +112,12 @@ async function showSeedDetail(seedId) {
     });
     document.getElementById('deleteSeedBtn').addEventListener('click', async () => {
       if (!confirm('Delete this seed? Plants will keep their data but lose the seed reference.')) return;
-      await API.deleteSeed(seed.id);
+      try {
+        await API.deleteSeed(seed.id);
+      } catch {
+        toast('Failed to delete seed', 'error');
+        return;
+      }
       closeDrawer();
       toast('Seed deleted');
       renderPage();
@@ -158,6 +163,7 @@ function showAddSeedModal() {
     e.preventDefault();
     const fd = new FormData(e.target);
       const parsedQty = parseInt(fd.get('quantity'), 10);
+      try {
       await API.createSeed({
       name: fd.get('name'), variety: fd.get('variety') || null, supplier: fd.get('supplier') || null,
       purchase_date: fd.get('purchase_date') || null,
@@ -167,6 +173,10 @@ function showAddSeedModal() {
       days_to_germination: fd.get('days_to_germination') ? parseInt(fd.get('days_to_germination')) : null,
       notes: fd.get('notes') || null
     });
+    } catch {
+      toast('Failed to add seed', 'error');
+      return;
+    }
     closeModal();
     toast('Seed added');
     state.seeds = await API.getSeeds().catch(() => state.seeds);
@@ -202,6 +212,7 @@ function showEditSeedModal(seed) {
     e.preventDefault();
     const fd = new FormData(e.target);
       const parsedQty = parseInt(fd.get('quantity'), 10);
+      try {
       await API.updateSeed(seed.id, {
       name: fd.get('name'), variety: fd.get('variety') || null, supplier: fd.get('supplier') || null,
       purchase_date: fd.get('purchase_date') || null,
@@ -211,6 +222,10 @@ function showEditSeedModal(seed) {
       days_to_germination: fd.get('days_to_germination') ? parseInt(fd.get('days_to_germination')) : null,
       notes: fd.get('notes') || null
     });
+    } catch {
+      toast('Failed to update seed', 'error');
+      return;
+    }
     closeModal();
     toast('Seed updated');
     state.seeds = await API.getSeeds().catch(() => state.seeds);

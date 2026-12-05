@@ -74,7 +74,11 @@ async function renderLogs(main) {
   function reloadWithDates() {
     state._logsDateFrom = document.getElementById('logsDateFrom').value;
     state._logsDateTo = document.getElementById('logsDateTo').value;
-    loadLogsForGarden(garden);
+    loadLogsForGarden(garden).catch(() => {
+      const c = document.getElementById('logsContent');
+      if (c) c.innerHTML = '<p class="empty-text">Failed to load logs.</p>';
+      toast('Failed to load logs', 'error');
+    });
   }
   document.getElementById('logsDateFrom').addEventListener('change', reloadWithDates);
   document.getElementById('logsDateTo').addEventListener('change', reloadWithDates);
@@ -195,7 +199,12 @@ function renderLogsList(logs, availableMetrics) {
   el.querySelectorAll('[data-log-id]').forEach(btn => {
     btn.addEventListener('click', async () => {
       if (!confirm('Delete this log entry?')) return;
-      await API.deleteLog(btn.dataset.logId);
+      try {
+        await API.deleteLog(btn.dataset.logId);
+      } catch {
+        toast('Failed to delete log entry', 'error');
+        return;
+      }
       toast('Log entry deleted');
       renderPage();
     });
@@ -256,11 +265,16 @@ async function showAddLogModal(garden) {
         metricData[m.id] = m.data_type === 'text' ? val : parseFloat(val);
       }
     }
-    await API.createLog(garden.id, {
-      ph: metricData.ph ?? null, ppm: metricData.ppm != null ? Math.round(metricData.ppm) : null,
-      water_temp: metricData.water_temp ?? null, nutrients: fd.get('nutrients') || null,
-      notes: fd.get('notes') || null, metric_data: metricData
-    });
+    try {
+      await API.createLog(garden.id, {
+        ph: metricData.ph ?? null, ppm: metricData.ppm != null ? Math.round(metricData.ppm) : null,
+        water_temp: metricData.water_temp ?? null, nutrients: fd.get('nutrients') || null,
+        notes: fd.get('notes') || null, metric_data: metricData
+      });
+    } catch {
+      toast('Failed to add log entry', 'error');
+      return;
+    }
     closeModal();
     toast('Log entry added');
     renderPage();

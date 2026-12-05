@@ -1,7 +1,7 @@
 import { state, SECONDARY_PAGES } from './state.js';
 import { showSetupWizard, showChangePassword, showAuth } from './pages/auth.js';
 import { showMoreSheet } from './components/overlays.js';
-import { announce, esc } from './utils.js';
+import { announce, esc, toast } from './utils.js';
 import { renderDashboard } from './pages/dashboard.js';
 import { renderGardensPage, renderGardenDetailPage } from './pages/gardens.js';
 import { renderLocationsPage } from './pages/locations.js';
@@ -191,24 +191,34 @@ async function loadGardens() {
 }
 
 
+// Global safety net: page renderers are async; if one rejects (e.g., a failed
+// fetch), surface it instead of leaving a stuck "Loading..." state.
+function runPage(promise) {
+  Promise.resolve(promise).catch(err => {
+    console.error('Page render failed:', err);
+    toast('Failed to load page data', 'error');
+    announce('Failed to load page data');
+  });
+}
+
 function renderPage() {
   const currentScroll = window.scrollY;
   const main = document.getElementById('main-content');
   switch (state.currentPage) {
-    case 'dashboard': renderDashboard(main); break;
-    case 'gardens': renderGardensPage(main); break;
-    case 'locations': renderLocationsPage(main); break;
-    case 'logs': renderLogs(main); break;
-    case 'tasks': renderTasks(main); break;
-    case 'plants': renderPlants(main); break;
-    case 'seeds': renderSeeds(main); break;
-    case 'calendar': renderCalendarPage(main); break;
-    case 'devices': renderDevicesPage(main); break;
-    case 'settings': renderSettings(main); break;
+    case 'dashboard': runPage(renderDashboard(main)); break;
+    case 'gardens': runPage(renderGardensPage(main)); break;
+    case 'locations': runPage(renderLocationsPage(main)); break;
+    case 'logs': runPage(renderLogs(main)); break;
+    case 'tasks': runPage(renderTasks(main)); break;
+    case 'plants': runPage(renderPlants(main)); break;
+    case 'seeds': runPage(renderSeeds(main)); break;
+    case 'calendar': runPage(renderCalendarPage(main)); break;
+    case 'devices': runPage(renderDevicesPage(main)); break;
+    case 'settings': runPage(renderSettings(main)); break;
     case 'garden-detail': {
       const garden = getSelectedGarden();
-      if (garden) renderGardenDetailPage(main, garden);
-      else { state.currentPage = 'dashboard'; renderDashboard(main); }
+      if (garden) runPage(renderGardenDetailPage(main, garden));
+      else { state.currentPage = 'dashboard'; runPage(renderDashboard(main)); }
       break;
     }
   }

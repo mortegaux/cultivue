@@ -17,14 +17,15 @@ async function renderGardensPage(main) {
     <div id="gardensList"><p class="loading-text">Loading...</p></div>
   `;
   document.getElementById('gardensNewBtn').addEventListener('click', showCreateGardenModal);
-  await loadGardens();
   const el = document.getElementById('gardensList');
-  if (!state.gardens.length) {
-    el.innerHTML = `<div class="empty-state"><h3>No gardens yet</h3><p>Create your first garden to start tracking.</p></div>`;
-    return;
-  }
-  const allStats = await Promise.all(state.gardens.map(g => API.getStats(g.id)));
-  el.innerHTML = `<div class="card" style="padding:0">${state.gardens.map((garden, i) => {
+  try {
+    await loadGardens();
+    if (!state.gardens.length) {
+      el.innerHTML = `<div class="empty-state"><h3>No gardens yet</h3><p>Create your first garden to start tracking.</p></div>`;
+      return;
+    }
+    const allStats = await Promise.all(state.gardens.map(g => API.getStats(g.id)));
+    el.innerHTML = `<div class="card" style="padding:0">${state.gardens.map((garden, i) => {
     const stats = allStats[i];
     const category = getGardenCategory(garden);
     const catColor = CATEGORY_COLORS[category] || 'green';
@@ -44,9 +45,13 @@ async function renderGardensPage(main) {
       </span>
     </button>`;
   }).join('')}</div>`;
-  el.querySelectorAll('.garden-row').forEach(card => {
-    card.addEventListener('click', () => viewGardenDetail(card.dataset.gardenId));
-  });
+    el.querySelectorAll('.garden-row').forEach(card => {
+      card.addEventListener('click', () => viewGardenDetail(card.dataset.gardenId));
+    });
+  } catch {
+    el.innerHTML = '<p class="empty-text">Failed to load gardens.</p>';
+    toast('Failed to load gardens', 'error');
+  }
 }
 
 function viewGardenDetail(id) {
@@ -57,7 +62,14 @@ function viewGardenDetail(id) {
 
 async function renderGardenDetailPage(main, garden) {
   const tab = state._gardenDetailTab || 'plants';
-  const stats = await API.getStats(garden.id);
+  let stats;
+  try {
+    stats = await API.getStats(garden.id);
+  } catch {
+    main.innerHTML = '<p class="empty-text">Failed to load garden details.</p>';
+    toast('Failed to load garden', 'error');
+    return;
+  }
   const category = getGardenCategory(garden);
   const catColor = CATEGORY_COLORS[category] || 'green';
   const catIcon = CATEGORY_ICONS[category] || 'eco';
@@ -142,7 +154,14 @@ async function renderGardenDetailTab(garden, tab) {
   if (!container) return;
 
   if (tab === 'plants') {
-    const plants = await API.getPlants(garden.id);
+    let plants;
+    try {
+      plants = await API.getPlants(garden.id);
+    } catch {
+      container.innerHTML = '<p class="empty-text">Failed to load plants.</p>';
+      toast('Failed to load plants', 'error');
+      return;
+    }
     window._plants = plants;
     const active = plants.filter(p => p.is_active);
     container.innerHTML = `
@@ -173,7 +192,14 @@ async function renderGardenDetailTab(garden, tab) {
     document.getElementById('addLogBtn').addEventListener('click', () => showAddLogModal(garden));
     document.getElementById('exportLogsBtn').addEventListener('click', () => API.exportLogs(garden.id));
 
-    const logs = await API.getLogs(garden.id);
+    let logs;
+    try {
+      logs = await API.getLogs(garden.id);
+    } catch {
+      container.innerHTML = '<p class="empty-text">Failed to load activity logs.</p>';
+      toast('Failed to load logs', 'error');
+      return;
+    }
     document.getElementById('logCount').textContent = `${logs.length} entries`;
 
     // Build metric tabs from garden type
@@ -209,7 +235,14 @@ async function renderGardenDetailTab(garden, tab) {
         renderTasksList(window._tasks, btn.dataset.tab);
       });
     });
-    const tasks = await API.getTasks(garden.id);
+    let tasks;
+    try {
+      tasks = await API.getTasks(garden.id);
+    } catch {
+      container.innerHTML = '<p class="empty-text">Failed to load tasks.</p>';
+      toast('Failed to load tasks', 'error');
+      return;
+    }
     window._tasks = tasks;
     renderTasksList(tasks, 'active');
   }
@@ -315,7 +348,12 @@ function showCreateGardenModal() {
     if (!plant_types.length) plant_types.push('other');
     const gardenTypeId = fd.get('garden_type_id');
     const locationId = fd.get('location_id');
-    await API.createGarden({ name: fd.get('name'), garden_type_id: gardenTypeId, system_type: gardenTypeId, plant_types, start_date: new Date().toISOString(), location_id: locationId && locationId !== '__new__' ? locationId : null });
+    try {
+      await API.createGarden({ name: fd.get('name'), garden_type_id: gardenTypeId, system_type: gardenTypeId, plant_types, start_date: new Date().toISOString(), location_id: locationId && locationId !== '__new__' ? locationId : null });
+    } catch {
+      toast('Failed to create garden', 'error');
+      return;
+    }
     closeModal();
     toast('Garden created');
     await loadGardens();
@@ -363,14 +401,19 @@ function showEditGardenModal(garden) {
     const plant_types = fd.getAll('plant_types');
     if (!plant_types.length) plant_types.push('other');
     const locationId = fd.get('location_id');
-    await API.updateGarden(garden.id, {
-      name: fd.get('name'),
-      garden_type_id: fd.get('garden_type_id'),
-      system_type: fd.get('garden_type_id') || garden.system_type,
-      plant_types,
-      is_active: !!fd.get('is_active'),
-      location_id: locationId && locationId !== '__new__' ? locationId : null,
-    });
+    try {
+      await API.updateGarden(garden.id, {
+        name: fd.get('name'),
+        garden_type_id: fd.get('garden_type_id'),
+        system_type: fd.get('garden_type_id') || garden.system_type,
+        plant_types,
+        is_active: !!fd.get('is_active'),
+        location_id: locationId && locationId !== '__new__' ? locationId : null,
+      });
+    } catch {
+      toast('Failed to update garden', 'error');
+      return;
+    }
     closeModal();
     toast('Garden updated');
     await loadGardens();
@@ -380,10 +423,21 @@ function showEditGardenModal(garden) {
 
 async function deleteGarden(id) {
   // Get impact count
-  const stats = await API.getStats(id);
+  let stats;
+  try {
+    stats = await API.getStats(id);
+  } catch {
+    toast('Failed to load garden stats', 'error');
+    return;
+  }
   const msg = `Delete this garden? This will also delete ${stats.active_plants} plant(s), ${stats.total_logs} log(s), and ${stats.active_tasks} task(s). This cannot be undone.`;
   if (!confirm(msg)) return;
-  await API.deleteGarden(id);
+  try {
+    await API.deleteGarden(id);
+  } catch {
+    toast('Failed to delete garden', 'error');
+    return;
+  }
   if (state.selectedGardenId === id) state.selectedGardenId = null;
   toast('Garden deleted');
   await loadGardens();

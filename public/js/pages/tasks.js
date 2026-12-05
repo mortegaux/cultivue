@@ -478,11 +478,16 @@ function showAddTaskModal(gardenId) {
     e.preventDefault();
     const fd = new FormData(e.target);
     const recData = extractRecurrenceFormData(form);
-    await API.createTask(gardenId, {
-      title: fd.get('title'), description: fd.get('description') || null,
-      due_date: fd.get('due_date'), priority: fd.get('priority'),
-      ...recData
-    });
+    try {
+      await API.createTask(gardenId, {
+        title: fd.get('title'), description: fd.get('description') || null,
+        due_date: fd.get('due_date'), priority: fd.get('priority'),
+        ...recData
+      });
+    } catch {
+      toast('Failed to create task', 'error');
+      return;
+    }
     closeModal();
     toast('Task created');
     renderPage();
@@ -569,7 +574,12 @@ function showAddTaskModalGlobal() {
       data.garden_id = scope.split(':')[1];
       if (plantEl.value) data.plant_id = plantEl.value;
     }
-    await API.createTaskGeneral(data);
+    try {
+      await API.createTaskGeneral(data);
+    } catch {
+      toast('Failed to create task', 'error');
+      return;
+    }
     closeModal();
     toast('Task created');
     renderPage();
@@ -627,7 +637,12 @@ function showTaskDetailModal(task) {
   });
   if (task.is_disabled) {
     document.getElementById('taskDetailReenableBtn')?.addEventListener('click', async () => {
-      await API.reEnableTask(task.id);
+      try {
+        await API.reEnableTask(task.id);
+      } catch {
+        toast('Failed to re-enable schedule', 'error');
+        return;
+      }
       toast('Schedule re-enabled');
       closeModal();
       renderPage();
@@ -710,14 +725,19 @@ function showEditTaskModal(task) {
         isDisabled = true;
       }
     }
-    await API.updateTask(task.id, {
-      title: fd.get('title'), description: fd.get('description') || null,
-      due_date: fd.get('due_date'), priority: fd.get('priority'),
-      is_completed: task.is_completed,
-      is_disabled: isDisabled,
-      disabled_reason: disabledReason,
-      ...recData
-    });
+    try {
+      await API.updateTask(task.id, {
+        title: fd.get('title'), description: fd.get('description') || null,
+        due_date: fd.get('due_date'), priority: fd.get('priority'),
+        is_completed: task.is_completed,
+        is_disabled: isDisabled,
+        disabled_reason: disabledReason,
+        ...recData
+      });
+    } catch {
+      toast('Failed to update task', 'error');
+      return;
+    }
     closeModal();
     toast('Task updated');
     renderPage();

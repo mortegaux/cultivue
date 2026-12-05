@@ -28,7 +28,14 @@ async function renderPlants(main) {
     return;
   }
 
-  const allPlantArrays = await Promise.all(state.gardens.map(g => API.getPlants(g.id)));
+  let allPlantArrays;
+  try {
+    allPlantArrays = await Promise.all(state.gardens.map(g => API.getPlants(g.id)));
+  } catch {
+    document.getElementById('plantsList').innerHTML = '<p class="empty-text">Failed to load plants.</p>';
+    toast('Failed to load plants', 'error');
+    return;
+  }
   const allPlants = [];
   allPlantArrays.forEach((plants, i) => {
     const g = state.gardens[i];
@@ -157,7 +164,12 @@ function showAddPlantModal(gardenId, initialData = {}) {
       const name = qty > 1 ? `${baseName} #${i + 1}` : baseName;
       promises.push(API.createPlant(targetGardenId, { ...plantData, name }));
     }
-    await Promise.all(promises);
+    try {
+      await Promise.all(promises);
+    } catch {
+      toast('Failed to add plant', 'error');
+      return;
+    }
     closeModal();
     toast(qty > 1 ? `${qty} plants added` : `Plant "${baseName}" added`);
     renderPage();
@@ -201,7 +213,12 @@ function showPlantDetail(id) {
   document.getElementById('closeDrawerBtn').addEventListener('click', closeDrawer);
   document.getElementById('deletePlantBtn').addEventListener('click', async () => {
     if (!confirm('Delete this plant?')) return;
-    await API.deletePlant(plant.id);
+    try {
+      await API.deletePlant(plant.id);
+    } catch {
+      toast('Failed to delete plant', 'error');
+      return;
+    }
     closeDrawer();
     toast('Plant deleted');
     renderPage();
@@ -244,16 +261,21 @@ function showEditPlantModal(plant) {
   document.getElementById('plantForm').addEventListener('submit', async e => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    await API.updatePlant(plant.id, {
-      name: fd.get('name'), plant_type: fd.get('plant_type'), species: fd.get('species'),
-      seeded_date: fd.get('seeded_date') || null,
-      transplanted_date: fd.get('transplanted_date') || null,
-      current_stage: fd.get('current_stage'), harvest_date: fd.get('harvest_date') || null,
-      yield_amount: fd.get('yield_amount') ? parseFloat(fd.get('yield_amount')) : null,
-      is_active: !!fd.get('is_active'), initial_ph: fd.get('initial_ph') ? parseFloat(fd.get('initial_ph')) : null,
-      initial_ppm: fd.get('initial_ppm') ? parseInt(fd.get('initial_ppm')) : null, notes: fd.get('notes') || null,
-      seed_id: fd.get('plant_type') === 'houseplant' ? null : (fd.get('seed_id') || null)
-    });
+    try {
+      await API.updatePlant(plant.id, {
+        name: fd.get('name'), plant_type: fd.get('plant_type'), species: fd.get('species'),
+        seeded_date: fd.get('seeded_date') || null,
+        transplanted_date: fd.get('transplanted_date') || null,
+        current_stage: fd.get('current_stage'), harvest_date: fd.get('harvest_date') || null,
+        yield_amount: fd.get('yield_amount') ? parseFloat(fd.get('yield_amount')) : null,
+        is_active: !!fd.get('is_active'), initial_ph: fd.get('initial_ph') ? parseFloat(fd.get('initial_ph')) : null,
+        initial_ppm: fd.get('initial_ppm') ? parseInt(fd.get('initial_ppm')) : null, notes: fd.get('notes') || null,
+        seed_id: fd.get('plant_type') === 'houseplant' ? null : (fd.get('seed_id') || null)
+      });
+    } catch {
+      toast('Failed to update plant', 'error');
+      return;
+    }
     closeModal();
     toast('Plant updated');
     renderPage();
@@ -277,10 +299,15 @@ function showMarkPlantFailedModal(plant) {
   document.getElementById('failForm').addEventListener('submit', async e => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    await API.markPlantFailed(plant.id, {
-      failure_stage: fd.get('failure_stage'),
-      failure_reason: fd.get('failure_reason') || null
-    });
+    try {
+      await API.markPlantFailed(plant.id, {
+        failure_stage: fd.get('failure_stage'),
+        failure_reason: fd.get('failure_reason') || null
+      });
+    } catch {
+      toast('Failed to mark plant as failed', 'error');
+      return;
+    }
     closeModal();
     toast('Plant marked as failed');
     renderPage();

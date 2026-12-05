@@ -67,7 +67,12 @@ async function showLocationDetail(locationId) {
   document.getElementById('closeDrawerBtn').addEventListener('click', closeDrawer);
   document.getElementById('deleteLocationBtn').addEventListener('click', async () => {
     if (!confirm('Delete this location? Gardens at this location will keep their data but lose the location assignment.')) return;
-    await API.deleteLocation(loc.id);
+    try {
+      await API.deleteLocation(loc.id);
+    } catch {
+      toast('Failed to delete location', 'error');
+      return;
+    }
     closeDrawer();
     toast('Location deleted');
     state.locations = await API.getLocations().catch(() => state.locations);
@@ -140,15 +145,25 @@ function showCreateLocationModal(fromLocationsPage) {
   document.getElementById('locationForm').addEventListener('submit', async e => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const result = await API.createLocation({ name: fd.get('name'), description: fd.get('description') || null, sort_order: parseInt(fd.get('sort_order')) || 0 });
+    let result;
+    try {
+      result = await API.createLocation({ name: fd.get('name'), description: fd.get('description') || null, sort_order: parseInt(fd.get('sort_order')) || 0 });
+    } catch {
+      toast('Failed to create location', 'error');
+      return;
+    }
     const gardenIds = gardenSelect.getSelected();
     if (gardenIds.length && result.id) {
-      await Promise.all(gardenIds.map(gId => {
-        const g = state.gardens.find(garden => garden.id === gId);
-        if (!g) return;
-        return API.updateGarden(gId, { name: g.name, garden_type_id: g.garden_type_id, system_type: g.garden_type_id || g.system_type, plant_types: g.plant_types, is_active: g.is_active, location_id: result.id });
-      }));
-      await loadGardens();
+      try {
+        await Promise.all(gardenIds.map(gId => {
+          const g = state.gardens.find(garden => garden.id === gId);
+          if (!g) return;
+          return API.updateGarden(gId, { name: g.name, garden_type_id: g.garden_type_id, system_type: g.garden_type_id || g.system_type, plant_types: g.plant_types, is_active: g.is_active, location_id: result.id });
+        }));
+        await loadGardens();
+      } catch {
+        toast('Location created, but assigning gardens failed', 'error');
+      }
     }
     closeModal();
     toast('Location created');
@@ -173,7 +188,12 @@ function showEditLocationModal(location) {
   document.getElementById('locationForm').addEventListener('submit', async e => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    await API.updateLocation(location.id, { name: fd.get('name'), description: fd.get('description') || null, sort_order: parseInt(fd.get('sort_order')) || 0 });
+    try {
+      await API.updateLocation(location.id, { name: fd.get('name'), description: fd.get('description') || null, sort_order: parseInt(fd.get('sort_order')) || 0 });
+    } catch {
+      toast('Failed to update location', 'error');
+      return;
+    }
     closeModal();
     toast('Location updated');
     state.locations = await API.getLocations().catch(() => state.locations);
