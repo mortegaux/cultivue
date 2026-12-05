@@ -19,7 +19,13 @@ router.get('/gardens', requireAuth, (req, res) => {
 router.post('/gardens', requireAuth, (req, res) => {
   const name = V.reqStr(req.body.name, 100);
   const garden_type_id = V.str(req.body.garden_type_id, 100);
-  const system_type = V.enumVal(req.body.system_type, V.SYSTEM_TYPES) || garden_type_id || 'hydro-dwc';
+  if (garden_type_id && !recordExists('garden_types', garden_type_id)) {
+    return res.status(400).json({ error: 'Unknown garden_type_id' });
+  }
+  // Valid SYSTEM_TYPES value wins; otherwise fall back to the garden type id.
+  // One of the two is required (no silent default) per #24.
+  const system_type = V.enumVal(req.body.system_type, V.SYSTEM_TYPES) || garden_type_id;
+  if (!system_type) return res.status(400).json({ error: 'system_type or garden_type_id is required' });
   const plant_types = V.enumArray(req.body.plant_types, V.PLANT_TYPES) || ['other'];
   const start_date = V.isoDate(req.body.start_date) || new Date().toISOString();
   const location_id = req.body.location_id && V.isUUID(req.body.location_id) ? req.body.location_id : null;
@@ -44,7 +50,13 @@ router.put('/gardens/:id', requireAuth, (req, res) => {
 
   const name = V.reqStr(req.body.name, 100);
   const garden_type_id = V.str(req.body.garden_type_id, 100);
-  const system_type = V.enumVal(req.body.system_type, V.SYSTEM_TYPES) || req.body.system_type || '';
+  if (garden_type_id && !recordExists('garden_types', garden_type_id)) {
+    return res.status(400).json({ error: 'Unknown garden_type_id' });
+  }
+  // Valid SYSTEM_TYPES value wins, then the garden type id, then a legacy
+  // passthrough for pre-garden_types rows. Empty system_type is rejected (#24).
+  let system_type = V.enumVal(req.body.system_type, V.SYSTEM_TYPES) || garden_type_id || V.str(req.body.system_type, 100);
+  if (!system_type) return res.status(400).json({ error: 'system_type or garden_type_id is required' });
   const plant_types = V.enumArray(req.body.plant_types, V.PLANT_TYPES) || ['other'];
   const is_active = req.body.is_active ? 1 : 0;
   const location_id = req.body.location_id && V.isUUID(req.body.location_id) ? req.body.location_id : null;

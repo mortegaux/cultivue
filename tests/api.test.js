@@ -58,6 +58,47 @@ describe('Gardens API', function () {
     assert.strictEqual(res.status, 200);
   });
 
+  // Garden type validation (#24)
+  describe('Garden type validation', function () {
+    it('POST rejects unknown garden_type_id', async function () {
+      const res = await request.post('/api/gardens')
+        .set('Cookie', cookie)
+        .send({ name: 'Bad Type', garden_type_id: 'not-a-real-type' });
+      assert.strictEqual(res.status, 400);
+      assert.match(res.body.error, /garden_type_id/i);
+    });
+
+    it('POST rejects missing system_type and garden_type_id', async function () {
+      const res = await request.post('/api/gardens')
+        .set('Cookie', cookie)
+        .send({ name: 'No Type' });
+      assert.strictEqual(res.status, 400);
+      assert.match(res.body.error, /required/i);
+    });
+
+    it('PUT rejects omitting both system_type and garden_type_id', async function () {
+      const create = await request.post('/api/gardens')
+        .set('Cookie', cookie)
+        .send({ name: 'PUT Type Test', garden_type_id: 'hydro-dwc' });
+      const res = await request.put(`/api/gardens/${create.body.id}`)
+        .set('Cookie', cookie)
+        .send({ name: 'PUT Type Test', plant_types: ['herbs'] });
+      assert.strictEqual(res.status, 400);
+      assert.match(res.body.error, /required/i);
+      // Cleanup
+      await request.delete(`/api/gardens/${create.body.id}`).set('Cookie', cookie);
+    });
+
+    it('POST accepts a valid SYSTEM_TYPES value without garden_type_id', async function () {
+      const res = await request.post('/api/gardens')
+        .set('Cookie', cookie)
+        .send({ name: 'Enum Only', system_type: 'nft' });
+      assert.strictEqual(res.status, 201);
+      assert.strictEqual(res.body.system_type, 'nft');
+      await request.delete(`/api/gardens/${res.body.id}`).set('Cookie', cookie);
+    });
+  });
+
   // Log entries
   describe('Log Entries', function () {
     let logId;
