@@ -1,5 +1,5 @@
 import { state } from '../state.js';
-import { esc, buildInitialPlantData, getSeasonContext, toast } from '../utils.js';
+import { esc, buildInitialPlantData, getSeasonContext, toast, monthInRange } from '../utils.js';
 import { showAddPlantModal } from './plants.js';
 import { showDrawer, closeDrawer, showModal, closeModal } from '../components/overlays.js';
 import { renderPage } from '../app.js';
@@ -57,19 +57,19 @@ async function renderCalendarPage(main) {
         if (m === currentMonth) classes.push('calendar-current-month');
         const bars = [];
         const activities = [];
-        if (crop.sow_indoor_start && m >= crop.sow_indoor_start && m <= crop.sow_indoor_end) {
+        if (monthInRange(m, crop.sow_indoor_start, crop.sow_indoor_end)) {
           bars.push('bar-sow-indoor');
           activities.push('Sow Indoor');
         }
-        if (crop.sow_outdoor_start && m >= crop.sow_outdoor_start && m <= crop.sow_outdoor_end) {
+        if (monthInRange(m, crop.sow_outdoor_start, crop.sow_outdoor_end)) {
           bars.push('bar-sow-outdoor');
           activities.push('Sow Outdoor');
         }
-        if (crop.transplant_start && m >= crop.transplant_start && m <= crop.transplant_end) {
+        if (monthInRange(m, crop.transplant_start, crop.transplant_end)) {
           bars.push('bar-transplant');
           activities.push('Transplant');
         }
-        if (crop.harvest_start && m >= crop.harvest_start && m <= crop.harvest_end) {
+        if (monthInRange(m, crop.harvest_start, crop.harvest_end)) {
           bars.push('bar-harvest');
           activities.push('Harvest');
         }

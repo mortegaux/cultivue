@@ -202,6 +202,14 @@ function getSeedName(seedId) {
   return seed ? seed.name : null;
 }
 
+// Month range check that supports year wrap-around windows where the end
+// month is before the start month (e.g., Oct-Feb winter harvest: start=10, end=2).
+function monthInRange(m, start, end) {
+  if (start == null || end == null) return false;
+  if (start <= end) return m >= start && m <= end;
+  return m >= start || m <= end;
+}
+
 // Helper: Build pre-populated plant data from a calendar crop and month
 function buildInitialPlantData(crop, month) {
   if (!crop) return {};
@@ -224,16 +232,16 @@ function buildInitialPlantData(crop, month) {
 
   // Growth Stage: determine by activity in clicked month, or current month
   let current_stage = cat === 'houseplant' ? 'acquired' : 'seed';
-  if (crop.transplant_start && m >= crop.transplant_start && m <= crop.transplant_end) {
+  if (monthInRange(m, crop.transplant_start, crop.transplant_end)) {
     current_stage = 'seedling';
-  } else if (crop.harvest_start && m >= crop.harvest_start && m <= crop.harvest_end) {
+  } else if (monthInRange(m, crop.harvest_start, crop.harvest_end)) {
     current_stage = 'harvest';
-  } else if ((crop.sow_indoor_start && m >= crop.sow_indoor_start && m <= crop.sow_indoor_end) ||
-             (crop.sow_outdoor_start && m >= crop.sow_outdoor_start && m <= crop.sow_outdoor_end)) {
+  } else if (monthInRange(m, crop.sow_indoor_start, crop.sow_indoor_end) ||
+             monthInRange(m, crop.sow_outdoor_start, crop.sow_outdoor_end)) {
     current_stage = 'seed';
-  } else if (crop.transplant_start && currentMonth >= crop.transplant_start && currentMonth <= crop.transplant_end) {
+  } else if (monthInRange(currentMonth, crop.transplant_start, crop.transplant_end)) {
     current_stage = 'seedling';
-  } else if (crop.harvest_start && currentMonth >= crop.harvest_start && currentMonth <= crop.harvest_end) {
+  } else if (monthInRange(currentMonth, crop.harvest_start, crop.harvest_end)) {
     current_stage = 'harvest';
   }
 
@@ -280,4 +288,4 @@ function buildInitialPlantData(crop, month) {
 }
 
 
-export { announce, toast, getGardenType, getGardenTypeDisplay, getGardenCategory, CATEGORY_ICONS, CATEGORY_COLORS, esc, todayLocal, formatDate, toDateInputValue, isOverdueDate, formatDateTime, timeGreeting, daysAgo, getSeasonContext, computeGardenHealthStatus, SYSTEM_TYPES, PLANT_TYPES, GROWTH_STAGES, HOUSEPLANT_STAGES, ALL_STAGES, stagesForType, STAGE_COLORS, STAGE_LABELS, formatStage, PLANT_TYPE_LABELS, formatPlantType, PLANT_ICONS, getAvailableMetrics, getSeedName, buildInitialPlantData };
+export { announce, toast, getGardenType, getGardenTypeDisplay, getGardenCategory, CATEGORY_ICONS, CATEGORY_COLORS, esc, todayLocal, formatDate, toDateInputValue, isOverdueDate, formatDateTime, timeGreeting, daysAgo, getSeasonContext, computeGardenHealthStatus, SYSTEM_TYPES, PLANT_TYPES, GROWTH_STAGES, HOUSEPLANT_STAGES, ALL_STAGES, stagesForType, STAGE_COLORS, STAGE_LABELS, formatStage, PLANT_TYPE_LABELS, formatPlantType, PLANT_ICONS, getAvailableMetrics, getSeedName, monthInRange, buildInitialPlantData };
