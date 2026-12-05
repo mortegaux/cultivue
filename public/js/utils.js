@@ -210,6 +210,17 @@ function monthInRange(m, start, end) {
   return m >= start || m <= end;
 }
 
+// Make a non-semantic element keyboard-operable as a button: role, tabindex,
+// and Enter/Space activation. Use for click-only <div>/<tr> elements that
+// can't easily become real <button>s (e.g., rows containing nested buttons).
+function makeKeyboardButton(el) {
+  el.setAttribute('role', 'button');
+  el.setAttribute('tabindex', '0');
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click(); }
+  });
+}
+
 // Helper: Build pre-populated plant data from a calendar crop and month
 function buildInitialPlantData(crop, month) {
   if (!crop) return {};
@@ -288,4 +299,4 @@ function buildInitialPlantData(crop, month) {
 }
 
 
-export { announce, toast, getGardenType, getGardenTypeDisplay, getGardenCategory, CATEGORY_ICONS, CATEGORY_COLORS, esc, todayLocal, formatDate, toDateInputValue, isOverdueDate, formatDateTime, timeGreeting, daysAgo, getSeasonContext, computeGardenHealthStatus, SYSTEM_TYPES, PLANT_TYPES, GROWTH_STAGES, HOUSEPLANT_STAGES, ALL_STAGES, stagesForType, STAGE_COLORS, STAGE_LABELS, formatStage, PLANT_TYPE_LABELS, formatPlantType, PLANT_ICONS, getAvailableMetrics, getSeedName, monthInRange, buildInitialPlantData };
+export { announce, toast, getGardenType, getGardenTypeDisplay, getGardenCategory, CATEGORY_ICONS, CATEGORY_COLORS, esc, todayLocal, formatDate, toDateInputValue, isOverdueDate, formatDateTime, timeGreeting, daysAgo, getSeasonContext, computeGardenHealthStatus, SYSTEM_TYPES, PLANT_TYPES, GROWTH_STAGES, HOUSEPLANT_STAGES, ALL_STAGES, stagesForType, STAGE_COLORS, STAGE_LABELS, formatStage, PLANT_TYPE_LABELS, formatPlantType, PLANT_ICONS, getAvailableMetrics, getSeedName, monthInRange, makeKeyboardButton, buildInitialPlantData };

@@ -93,14 +93,17 @@ function showModal(html) {
   backdrop.hidden = false;
   document.body.style.overflow = 'hidden';
 
-  // Focus trap
+  // Focus trap (re-queries on each Tab so dynamically revealed fields like
+  // #recurringDaysGroup, #newLocationInline, #tf-plant-group are included)
   const focusable = modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
   if (focusable.length) focusable[0].focus();
 
   function trapFocus(e) {
     if (e.key === 'Escape') { closeModal(); return; }
     if (e.key !== 'Tab') return;
-    const first = focusable[0], last = focusable[focusable.length - 1];
+    const els = modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    if (!els.length) return;
+    const first = els[0], last = els[els.length - 1];
     if (e.shiftKey) { if (document.activeElement === first) { e.preventDefault(); last.focus(); } }
     else { if (document.activeElement === last) { e.preventDefault(); first.focus(); } }
   }

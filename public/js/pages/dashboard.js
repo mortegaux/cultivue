@@ -1,4 +1,4 @@
-import { timeGreeting, esc, getSeasonContext, formatDateTime, STAGE_COLORS, formatStage, getAvailableMetrics, computeGardenHealthStatus, getGardenCategory, CATEGORY_COLORS, CATEGORY_ICONS, getGardenTypeDisplay, isOverdueDate, formatDate } from '../utils.js';
+import { timeGreeting, esc, getSeasonContext, formatDateTime, STAGE_COLORS, formatStage, getAvailableMetrics, computeGardenHealthStatus, getGardenCategory, CATEGORY_COLORS, CATEGORY_ICONS, getGardenTypeDisplay, isOverdueDate, formatDate, makeKeyboardButton } from '../utils.js';
 import { state } from '../state.js';
 import { showAddLogModalGlobal } from './logs.js';
 import { showAddPlantModal } from './plants.js';
@@ -114,12 +114,14 @@ async function renderDashboard(main) {
 
     // Stat card navigation
     main.querySelectorAll('.stat-card[data-nav]').forEach(card => {
+      makeKeyboardButton(card);
       card.addEventListener('click', () => navigateTo(card.dataset.nav));
     });
 
     // Alert and attention item click → navigate to garden detail
     container.querySelectorAll('.alert-item[data-garden-id], .attention-item[data-garden-id]').forEach(el => {
       el.style.cursor = 'pointer';
+      makeKeyboardButton(el);
       el.addEventListener('click', () => viewGardenDetail(el.dataset.gardenId));
     });
 
@@ -153,6 +155,7 @@ async function renderDashboard(main) {
         </tr>`;
       }).join('')}</tbody></table></div>`;
       grid.querySelectorAll('.dash-garden-row').forEach(row => {
+        makeKeyboardButton(row);
         row.addEventListener('click', () => viewGardenDetail(row.dataset.gardenId));
       });
     }
@@ -172,6 +175,7 @@ async function renderDashboard(main) {
         </div>`;
       }).join('')}</div></div>`;
       tasksEl.querySelectorAll('.task-item-compact[data-task-id]').forEach(el => {
+        makeKeyboardButton(el);
         el.addEventListener('click', () => {
           const task = dashStats.upcoming_tasks.find(t => t.id === el.dataset.taskId);
           if (task) showTaskDetailModal(task);

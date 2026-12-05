@@ -1,5 +1,5 @@
 import { state } from '../state.js';
-import { esc, buildInitialPlantData, getSeasonContext, toast, monthInRange } from '../utils.js';
+import { esc, buildInitialPlantData, getSeasonContext, toast, monthInRange, makeKeyboardButton } from '../utils.js';
 import { showAddPlantModal } from './plants.js';
 import { showDrawer, closeDrawer, showModal, closeModal } from '../components/overlays.js';
 import { renderPage } from '../app.js';
@@ -385,6 +385,7 @@ function showAddCropModal(currentZoneGroup) {
               <span class="crop-search-item-meta">${esc(r.category)} · ${Object.keys(r.zones).length} zone(s)</span>
             </div>`).join('');
           resultsEl.querySelectorAll('[data-fill-crop]').forEach(item => {
+            makeKeyboardButton(item);
             item.addEventListener('click', () => {
               const match = results.find(r => r.name === item.dataset.fillCrop);
               if (match) fillCropFormFromSearch(match, currentZoneGroup, otherZones);

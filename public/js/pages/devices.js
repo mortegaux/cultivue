@@ -22,7 +22,7 @@ async function renderDevicesPage(main) {
       return;
     }
     el.innerHTML = `<div class="card" style="padding:0">${devices.map(d => `
-      <div class="garden-row" style="cursor:pointer" data-device-id="${d.id}">
+      <div class="garden-row" data-device-id="${d.id}">
         <span class="material-symbols-outlined garden-row-icon" style="color:${d.is_online ? 'var(--emerald-600)' : 'var(--text-tertiary)'}">sensors</span>
         <div style="flex:1; min-width:0">
           <div style="font-weight:600">${esc(d.name)}</div>

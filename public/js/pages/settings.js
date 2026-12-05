@@ -53,9 +53,10 @@ async function renderSettings(main) {
               <button class="accent-swatch${state.accent === 'rose' ? ' active' : ''}" data-accent="rose" style="background:#e11d48" title="Rose" aria-label="Rose accent"></button>
               <button class="accent-swatch${state.accent === 'amber' ? ' active' : ''}" data-accent="amber" style="background:#d97706" title="Amber" aria-label="Amber accent"></button>
               <button class="accent-swatch${state.accent === 'teal' ? ' active' : ''}" data-accent="teal" style="background:#0d9488" title="Teal" aria-label="Teal accent"></button>
-              <button class="accent-swatch accent-swatch-custom${state.accent === 'custom' ? ' active' : ''}" data-accent="custom" style="background:${state.accent === 'custom' ? state.customAccent : ''}" title="Custom" aria-label="Custom accent">
-                <input type="color" class="accent-color-input" value="${state.customAccent}" tabindex="-1" aria-label="Pick custom color">
-              </button>
+              <span class="accent-custom-wrap">
+                <button class="accent-swatch accent-swatch-custom${state.accent === 'custom' ? ' active' : ''}" data-accent="custom" style="background:${state.accent === 'custom' ? state.customAccent : ''}" title="Custom" aria-label="Custom accent"></button>
+                <input type="color" class="accent-color-input" value="${state.customAccent}" aria-label="Pick custom color">
+              </span>
             </div>
           </div>
           ${isAdmin ? `
@@ -155,7 +156,7 @@ async function renderSettings(main) {
   document.querySelectorAll('.accent-swatch').forEach(btn => {
     btn.addEventListener('click', function(e) {
       if (this.dataset.accent === 'custom') {
-        this.querySelector('.accent-color-input').click();
+        this.closest('.accent-custom-wrap').querySelector('.accent-color-input').click();
         return;
       }
       document.querySelectorAll('.accent-swatch').forEach(b => b.classList.remove('active'));
@@ -165,7 +166,7 @@ async function renderSettings(main) {
   });
 
   document.querySelector('.accent-color-input').addEventListener('input', function(e) {
-    const swatch = this.closest('.accent-swatch');
+    const swatch = this.closest('.accent-custom-wrap').querySelector('.accent-swatch');
     swatch.style.background = this.value;
     document.querySelectorAll('.accent-swatch').forEach(b => b.classList.remove('active'));
     swatch.classList.add('active');
