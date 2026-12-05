@@ -7,6 +7,10 @@ services:
       - NODE_ENV=production
     volumes:
       - cultivue-data:/app/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     restart: unless-stopped
 
 volumes:

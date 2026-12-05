@@ -106,6 +106,29 @@ app.get('/api/health', (req, res) => {
 
 app.use('/api', apiLimiter);
 
+// Defense-in-depth CSRF check on browser state-changing requests
+app.use('/api', (req, res, next) => {
+  if (process.env.NODE_ENV === 'test' || ['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    return next();
+  }
+  if (req.path === '/sensor/readings' && req.headers['x-api-key']) {
+    return next();
+  }
+  const origin = req.get('origin') || req.get('referer');
+  if (origin) {
+    try {
+      const parsed = new URL(origin);
+      const host = req.get('host');
+      if (host && parsed.host !== host) {
+        return res.status(403).json({ error: 'Cross-origin request blocked' });
+      }
+    } catch {
+      return res.status(403).json({ error: 'Invalid origin' });
+    }
+  }
+  next();
+});
+
 function sessionCookieOpts(expires) {
   // Secure cookies in production by default; COOKIE_SECURE explicitly overrides.
   const secure = process.env.COOKIE_SECURE !== undefined
@@ -343,17 +366,39 @@ app.get('/api/settings', requireAuth, (req, res) => {
   });
 });
 
+const ALLOWED_SETTINGS = new Set([
+  'app_name', 'default_units', 'timezone', 'usda_zone', 'perenual_api_key',
+  'theme', 'accent_color', 'custom_accent'
+]);
+
 app.put('/api/settings/:key', requireAuth, requireAdmin, (req, res) => {
   const key = V.reqStr(req.params.key, 100);
   if (!key) return res.status(400).json({ error: 'Invalid key' });
 
   const protectedKeys = ['setup_completed'];
   if (protectedKeys.includes(key)) return res.status(403).json({ error: 'Cannot modify this setting' });
+  if (!ALLOWED_SETTINGS.has(key)) return res.status(400).json({ error: 'Unknown setting key' });
 
   const type = req.body.type || 'string';
   setSetting(key, req.body.value, type);
   logAudit(req.user, 'update', 'setting', key, `Updated setting "${key}"`, getClientIP(req));
   res.json({ success: true });
+});
+
+app.get('/api/admin/backup', requireAuth, requireAdmin, async (req, res) => {
+  const os = require('os');
+  const fs = require('fs');
+  const tmpFile = path.join(os.tmpdir(), `cultivue-backup-${Date.now()}.db`);
+  try {
+    await db.backup(tmpFile);
+    res.download(tmpFile, `cultivue-backup-${new Date().toISOString().slice(0, 10)}.db`, () => {
+      try { fs.unlinkSync(tmpFile); } catch { /* ok */ }
+    });
+  } catch (err) {
+    try { fs.unlinkSync(tmpFile); } catch { /* ok */ }
+    console.error('Backup error:', err);
+    if (!res.headersSent) res.status(500).json({ error: 'Backup failed' });
+  }
 });
 
 // === Garden Types API ===
@@ -642,8 +687,9 @@ app.put('/api/gardens/:id', (req, res) => {
     }
   }
 
-  db.prepare('UPDATE gardens SET name=?, system_type=?, plant_types=?, is_active=?, garden_type_id=?, location_id=? WHERE id=?')
+  const result = db.prepare('UPDATE gardens SET name=?, system_type=?, plant_types=?, is_active=?, garden_type_id=?, location_id=? WHERE id=?')
     .run(name, system_type, plant_types.join(','), is_active, garden_type_id || null, location_id, req.params.id);
+  if (result.changes === 0) return res.status(404).json({ error: 'Not found' });
 
   logAudit(req.user, 'update', 'garden', req.params.id, `Updated garden "${name}"`, getClientIP(req));
   res.json({ success: true });
@@ -653,7 +699,8 @@ app.delete('/api/gardens/:id', (req, res) => {
   if (!V.isUUID(req.params.id)) return res.status(400).json({ error: 'Invalid ID' });
 
   const garden = db.prepare('SELECT name FROM gardens WHERE id=?').get(req.params.id);
-  db.prepare('DELETE FROM gardens WHERE id=?').run(req.params.id);
+  const result = db.prepare('DELETE FROM gardens WHERE id=?').run(req.params.id);
+  if (result.changes === 0) return res.status(404).json({ error: 'Not found' });
 
   logAudit(req.user, 'delete', 'garden', req.params.id, `Deleted garden "${garden?.name || 'unknown'}"`, getClientIP(req));
   res.json({ success: true });
@@ -686,6 +733,33 @@ app.get('/api/gardens/:gardenId/logs', (req, res) => {
   }));
 });
 
+function sanitizeMetricData(raw) {
+  let obj = raw === undefined ? {} : raw;
+  if (typeof obj === 'string') {
+    try { obj = JSON.parse(obj); } catch { return { error: 'Invalid metric_data JSON' }; }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    return { error: 'metric_data must be an object' };
+  }
+  const entries = Object.entries(obj);
+  if (entries.length > 50) return { error: 'Too many metric_data keys' };
+  const clean = {};
+  for (const [k, v] of entries) {
+    const key = V.reqStr(k, 64);
+    if (!key) continue;
+    if (v === null || v === undefined || v === '') continue;
+    if (typeof v === 'number') {
+      if (!Number.isFinite(v)) return { error: `Invalid numeric metric value for ${key}` };
+      clean[key] = v;
+    } else if (typeof v === 'string') {
+      clean[key] = v.slice(0, 200);
+    } else {
+      return { error: `Invalid metric value type for ${key}` };
+    }
+  }
+  return { data: clean };
+}
+
 app.post('/api/gardens/:gardenId/logs', (req, res) => {
   if (!V.isUUID(req.params.gardenId)) return res.status(400).json({ error: 'Invalid ID' });
   if (!recordExists('gardens', req.params.gardenId)) return res.status(404).json({ error: 'Garden not found' });
@@ -696,14 +770,9 @@ app.post('/api/gardens/:gardenId/logs', (req, res) => {
   const nutrients = V.str(req.body.nutrients, 500);
   const notes = V.str(req.body.notes, 2000);
 
-  let metricData = req.body.metric_data === undefined ? {} : req.body.metric_data;
-  if (typeof metricData === 'string') {
-    try { metricData = JSON.parse(metricData); } catch { return res.status(400).json({ error: 'Invalid metric_data JSON' }); }
-  }
-  if (!metricData || typeof metricData !== 'object' || Array.isArray(metricData)) {
-    return res.status(400).json({ error: 'metric_data must be an object' });
-  }
-  metricData = { ...metricData };
+  const parsed = sanitizeMetricData(req.body.metric_data);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const metricData = parsed.data;
 
   // Sync metric_data <-> legacy columns in both directions
   if (ph == null && metricData.ph != null) ph = V.num(metricData.ph, 0, 14);
@@ -728,13 +797,21 @@ app.put('/api/logs/:id', requireAuth, (req, res) => {
   const existing = db.prepare('SELECT * FROM log_entries WHERE id=?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Not found' });
 
-  const ph = V.num(req.body.ph, 0, 14);
-  const ppm = V.int(req.body.ppm, 0, 100000);
-  const water_temp = V.num(req.body.water_temp, -10, 60);
+  let ph = V.num(req.body.ph, 0, 14);
+  let ppm = V.int(req.body.ppm, 0, 100000);
+  let water_temp = V.num(req.body.water_temp, -10, 60);
   const nutrients = V.str(req.body.nutrients, 500);
   const notes = V.str(req.body.notes, 2000);
-  let metricData = req.body.metric_data || {};
-  if (typeof metricData === 'string') { try { metricData = JSON.parse(metricData); } catch { metricData = {}; } }
+  const parsed = sanitizeMetricData(req.body.metric_data);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const metricData = parsed.data;
+
+  if (ph == null && metricData.ph != null) ph = V.num(metricData.ph, 0, 14);
+  if (ppm == null && metricData.ppm != null) ppm = V.int(metricData.ppm, 0, 100000);
+  if (water_temp == null && metricData.water_temp != null) water_temp = V.num(metricData.water_temp, -10, 60);
+  if (ph != null && metricData.ph == null) metricData.ph = ph;
+  if (ppm != null && metricData.ppm == null) metricData.ppm = ppm;
+  if (water_temp != null && metricData.water_temp == null) metricData.water_temp = water_temp;
 
   db.prepare('UPDATE log_entries SET ph=?, ppm=?, water_temp=?, nutrients=?, notes=?, metric_data=? WHERE id=?')
     .run(ph, ppm, water_temp, nutrients, notes, Object.keys(metricData).length > 0 ? JSON.stringify(metricData) : null, req.params.id);
@@ -746,7 +823,8 @@ app.put('/api/logs/:id', requireAuth, (req, res) => {
 app.delete('/api/logs/:id', (req, res) => {
   if (!V.isUUID(req.params.id)) return res.status(400).json({ error: 'Invalid ID' });
 
-  db.prepare('DELETE FROM log_entries WHERE id=?').run(req.params.id);
+  const result = db.prepare('DELETE FROM log_entries WHERE id=?').run(req.params.id);
+  if (result.changes === 0) return res.status(404).json({ error: 'Not found' });
   logAudit(req.user, 'delete', 'log_entry', req.params.id, null, getClientIP(req));
   res.json({ success: true });
 });
@@ -1141,8 +1219,9 @@ app.put('/api/plants/:id', (req, res) => {
     }
   }
 
-  db.prepare(`UPDATE plants SET name=?, plant_type=?, species=?, seeded_date=?, transplanted_date=?, current_stage=?, notes=?, harvest_date=?, yield_amount=?, is_active=?, initial_ph=?, initial_ppm=?, seed_id=? WHERE id=?`)
+  const result = db.prepare(`UPDATE plants SET name=?, plant_type=?, species=?, seeded_date=?, transplanted_date=?, current_stage=?, notes=?, harvest_date=?, yield_amount=?, is_active=?, initial_ph=?, initial_ppm=?, seed_id=? WHERE id=?`)
     .run(name, plant_type, species, seeded_date, transplanted_date, current_stage, notes, harvest_date, yield_amount, is_active, initial_ph, initial_ppm, seed_id, req.params.id);
+  if (result.changes === 0) return res.status(404).json({ error: 'Not found' });
 
   logAudit(req.user, 'update', 'plant', req.params.id, `Updated plant "${name}"`, getClientIP(req));
   res.json({ success: true });
@@ -1189,14 +1268,15 @@ app.get('/api/dashboard/stats', requireAuth, (req, res) => {
 
   const upcomingTasks = db.prepare(`
     SELECT t.*, g.name as garden_name FROM tasks t
-    JOIN gardens g ON t.garden_id = g.id
+    LEFT JOIN gardens g ON t.garden_id = g.id
     WHERE t.is_completed = 0 AND t.due_date <= date('now', '+7 days')
     ORDER BY t.due_date ASC LIMIT 10
   `).all().map(t => ({ ...t, is_completed: false, is_recurring: !!t.is_recurring }));
 
-  const recentActivity = db.prepare(`
-    SELECT * FROM audit_log ORDER BY created_at DESC LIMIT 10
-  `).all();
+  const recentActivityQuery = req.user.is_admin
+    ? 'SELECT id, user_id, username, action, entity_type, entity_id, details, created_at FROM audit_log ORDER BY created_at DESC LIMIT 10'
+    : `SELECT id, user_id, username, action, entity_type, entity_id, details, created_at FROM audit_log WHERE entity_type IN ('garden', 'log_entry', 'task', 'plant', 'seed', 'location', 'planting_crop') ORDER BY created_at DESC LIMIT 10`;
+  const recentActivity = db.prepare(recentActivityQuery).all();
 
   // Environment alerts: check latest log metrics against ideal ranges
   const environmentAlerts = [];
@@ -1313,14 +1393,39 @@ app.get('/api/export/logs/:gardenId', requireAuth, (req, res) => {
   if (!V.isUUID(req.params.gardenId)) return res.status(400).json({ error: 'Invalid ID' });
 
   const logs = db.prepare('SELECT * FROM log_entries WHERE garden_id=? ORDER BY timestamp DESC').all(req.params.gardenId);
-  const garden = db.prepare('SELECT name FROM gardens WHERE id=?').get(req.params.gardenId);
+  const garden = db.prepare('SELECT name, garden_type_id FROM gardens WHERE id=?').get(req.params.gardenId);
 
-  const headers = ['Date', 'pH', 'PPM', 'Water Temp', 'Nutrients', 'Notes'];
-  const rows = logs.map(l => [
-    l.timestamp,
-    l.ph ?? '',
-    l.ppm ?? '',
-    l.water_temp ?? '',
+  const metricCols = new Map();
+  if (garden?.garden_type_id) {
+    const typeMetrics = db.prepare(`
+      SELECT md.id, md.name FROM garden_type_metrics gtm
+      JOIN metric_definitions md ON gtm.metric_id = md.id
+      WHERE gtm.garden_type_id = ? ORDER BY md.sort_order ASC
+    `).all(garden.garden_type_id);
+    for (const m of typeMetrics) metricCols.set(m.id, m.name);
+  }
+  const parsedLogs = logs.map(l => {
+    let md = {};
+    if (l.metric_data) { try { md = JSON.parse(l.metric_data) || {}; } catch { md = {}; } }
+    if (l.ph != null && md.ph == null) md.ph = l.ph;
+    if (l.ppm != null && md.ppm == null) md.ppm = l.ppm;
+    if (l.water_temp != null && md.water_temp == null) md.water_temp = l.water_temp;
+    for (const k of Object.keys(md)) {
+      if (!metricCols.has(k)) metricCols.set(k, k);
+    }
+    return { ...l, _md: md };
+  });
+  if (metricCols.size === 0) {
+    metricCols.set('ph', 'pH');
+    metricCols.set('ppm', 'PPM');
+    metricCols.set('water_temp', 'Water Temp');
+  }
+
+  const metricKeys = Array.from(metricCols.keys());
+  const headers = ['Date', ...metricKeys.map(k => csvCell(metricCols.get(k))), 'Nutrients', 'Notes'];
+  const rows = parsedLogs.map(l => [
+    csvCell(l.timestamp),
+    ...metricKeys.map(k => csvCell(l._md[k] ?? '')),
     csvCell(l.nutrients || ''),
     csvCell(l.notes || '')
   ]);
@@ -1860,9 +1965,17 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 3000;
 if (require.main === module) {
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`CultiVue running on http://localhost:${PORT}`);
   });
+  const shutdown = () => {
+    server.close(() => {
+      try { db.close(); } catch { /* ok */ }
+      process.exit(0);
+    });
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 module.exports = app;

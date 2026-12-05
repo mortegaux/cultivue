@@ -495,4 +495,60 @@ describe('Security & Reliability Regression Tests', function () {
       .send({ name: 'BadEv', url: 'https://example.com/hook', events: [] });
     assert.strictEqual(badEvents.status, 400);
   });
+
+  it('PUT /api/settings/:key rejects unknown setting keys', async function () {
+    const res = await request.put('/api/settings/arbitrary_injected_key')
+      .set('Cookie', adminCookie)
+      .send({ value: 'nope' });
+    assert.strictEqual(res.status, 400);
+  });
+
+  it('GET /api/admin/backup requires admin and streams SQLite backup', async function () {
+    const reg = await request.get('/api/admin/backup').set('Cookie', regCookie);
+    assert.strictEqual(reg.status, 403);
+    const adm = await request.get('/api/admin/backup').set('Cookie', adminCookie);
+    assert.strictEqual(adm.status, 200);
+    assert.ok(adm.headers['content-disposition'].includes('cultivue-backup-'));
+  });
+
+  it('PUT /api/logs/:id syncs metric_data and CSV export includes dynamic metrics', async function () {
+    const g = await request.post('/api/gardens')
+      .set('Cookie', adminCookie)
+      .send({ name: 'Soil Export Test', garden_type_id: 'soil-raised-bed', plant_types: ['vegetables'] });
+    const gid = g.body.id;
+
+    const logRes = await request.post(`/api/gardens/${gid}/logs`)
+      .set('Cookie', adminCookie)
+      .send({ metric_data: { soil_moisture: 42, ph: 6.4 }, notes: '=CMD()' });
+    assert.strictEqual(logRes.status, 201);
+
+    const upd = await request.put(`/api/logs/${logRes.body.id}`)
+      .set('Cookie', adminCookie)
+      .send({ metric_data: { soil_moisture: 48, ph: 6.6 }, notes: 'Updated' });
+    assert.strictEqual(upd.status, 200);
+
+    const csvRes = await request.get(`/api/export/logs/${gid}`).set('Cookie', adminCookie);
+    assert.strictEqual(csvRes.status, 200);
+    assert.ok(csvRes.text.includes('48'));
+    assert.ok(csvRes.text.includes('6.6'));
+
+    await request.delete(`/api/gardens/${gid}`).set('Cookie', adminCookie);
+  });
+
+  it('GET /api/dashboard/stats includes standalone tasks and strips ip_address', async function () {
+    const today = new Date().toISOString().slice(0, 10);
+    const t = await request.post('/api/tasks')
+      .set('Cookie', adminCookie)
+      .send({ title: 'Standalone Dash Task', due_date: today });
+    assert.strictEqual(t.status, 201);
+
+    const stats = await request.get('/api/dashboard/stats').set('Cookie', regCookie);
+    assert.strictEqual(stats.status, 200);
+    assert.ok(stats.body.upcoming_tasks.some(x => x.id === t.body.id));
+    for (const a of stats.body.recent_activity) {
+      assert.strictEqual(a.ip_address, undefined);
+    }
+
+    await request.delete(`/api/tasks/${t.body.id}`).set('Cookie', adminCookie);
+  });
 });
