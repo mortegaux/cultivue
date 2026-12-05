@@ -28,7 +28,15 @@ function setCache(key, data) {
 
 router.get('/planting-calendar', requireAuth, (req, res) => {
   const settings = getAllSettings();
-  const zone = parseInt(req.query.zone, 10) || parseInt(settings.usda_zone, 10) || 7;
+  let zone;
+  if (req.query.zone != null && req.query.zone !== '') {
+    zone = Number(req.query.zone);
+    if (!Number.isInteger(zone) || zone < 1 || zone > 13) {
+      return res.status(400).json({ error: 'Invalid zone (must be an integer 1-13)' });
+    }
+  } else {
+    zone = parseInt(settings.usda_zone, 10) || 7;
+  }
   const zoneGroup = zone <= 4 ? 'cold' : zone <= 7 ? 'temperate' : 'warm';
 
   try {
@@ -181,6 +189,10 @@ router.post('/planting-calendar', requireAuth, (req, res) => {
       const zone_group = V.enumVal(z.zone_group, ZONE_GROUPS);
       if (!zone_group) throw new Error('Valid zone group is required');
 
+      // One row per (name, zone_group) — enforced by idx_planting_index_name_zone (#26)
+      const dup = db.prepare('SELECT id FROM planting_index WHERE name = ? AND zone_group = ?').get(name, zone_group);
+      if (dup) throw Object.assign(new Error(`Crop "${name}" already exists for zone group "${zone_group}"`), { conflict: true });
+
       const id = uuidv4();
       const sow_indoor_start = V.int(z.sow_indoor_start, 1, 12) || null;
       const sow_indoor_end = V.int(z.sow_indoor_end, 1, 12) || null;
@@ -206,6 +218,11 @@ router.post('/planting-calendar', requireAuth, (req, res) => {
     logAudit(req.user, 'create', 'planting_crop', inserted[0]?.id, `Created crop "${inserted[0]?.name}" (${inserted.length} zone(s))`, getClientIP(req));
     res.status(201).json({ success: true, crops: inserted });
   } catch (err) {
+    // UNIQUE constraint violations (including races between the pre-check and
+    // the insert) map to 409 with a clean message.
+    if (err.conflict || /UNIQUE constraint failed/.test(err.message)) {
+      return res.status(409).json({ error: 'A crop with that name already exists for one of the given zone groups' });
+    }
     res.status(400).json({ error: err.message });
   }
 });
@@ -229,6 +246,11 @@ router.put('/planting-calendar/:id', requireAuth, (req, res) => {
   if (!name) return res.status(400).json({ error: 'Crop name is required' });
   const category = V.enumVal(req.body.category, CATEGORIES);
   if (!category) return res.status(400).json({ error: 'Valid category is required' });
+
+  // Renaming onto an existing crop in the same zone group would violate
+  // idx_planting_index_name_zone (#26).
+  const dup = db.prepare('SELECT id FROM planting_index WHERE name = ? AND zone_group = ? AND id != ?').get(name, existing.zone_group, req.params.id);
+  if (dup) return res.status(409).json({ error: `Crop "${name}" already exists for zone group "${existing.zone_group}"` });
 
   const sow_indoor_start = V.int(req.body.sow_indoor_start, 1, 12) || null;
   const sow_indoor_end = V.int(req.body.sow_indoor_end, 1, 12) || null;

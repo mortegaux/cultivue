@@ -593,3 +593,71 @@ describe('Security & Reliability Regression Tests', function () {
     await request.delete(`/api/tasks/${t.body.id}`).set('Cookie', adminCookie);
   });
 });
+
+// Planting calendar validation (#26)
+describe('Planting Calendar API', function () {
+  let cookie;
+
+  before(async function () {
+    cookie = await getAdminCookie();
+  });
+
+  it('GET /api/planting-calendar rejects out-of-range zone', async function () {
+    for (const z of ['0', '14', 'abc', '7.5']) {
+      const res = await request.get(`/api/planting-calendar?zone=${encodeURIComponent(z)}`).set('Cookie', cookie);
+      assert.strictEqual(res.status, 400, `zone=${z} should be rejected`);
+    }
+  });
+
+  it('GET /api/planting-calendar accepts valid zones', async function () {
+    const res = await request.get('/api/planting-calendar?zone=7').set('Cookie', cookie);
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.zone, 7);
+    assert.strictEqual(res.body.zone_group, 'temperate');
+  });
+
+  it('POST /api/planting-calendar preserves days_to_maturity_min = 0', async function () {
+    const res = await request.post('/api/planting-calendar')
+      .set('Cookie', cookie)
+      .send({ name: 'Zero Maturity Test Crop', category: 'herb', zone_group: 'cold', days_to_maturity_min: 0, days_to_maturity_max: 30 });
+    assert.strictEqual(res.status, 201);
+    const crop = await request.get(`/api/planting-calendar/crop/${encodeURIComponent('Zero Maturity Test Crop')}`).set('Cookie', cookie);
+    assert.strictEqual(crop.status, 200);
+    assert.strictEqual(crop.body.zones.cold.days_to_maturity_min, 0);
+    await request.delete(`/api/planting-calendar/crop/${encodeURIComponent('Zero Maturity Test Crop')}?all=true`).set('Cookie', cookie);
+  });
+
+  it('POST /api/planting-calendar rejects duplicate (name, zone_group)', async function () {
+    const first = await request.post('/api/planting-calendar')
+      .set('Cookie', cookie)
+      .send({ name: 'Dup Zone Crop', category: 'vegetable', zone_group: 'warm' });
+    assert.strictEqual(first.status, 201);
+    const dup = await request.post('/api/planting-calendar')
+      .set('Cookie', cookie)
+      .send({ name: 'Dup Zone Crop', category: 'vegetable', zone_group: 'warm' });
+    assert.strictEqual(dup.status, 409);
+    // Same name in a different zone group is fine
+    const other = await request.post('/api/planting-calendar')
+      .set('Cookie', cookie)
+      .send({ name: 'Dup Zone Crop', category: 'vegetable', zone_group: 'cold' });
+    assert.strictEqual(other.status, 201);
+    await request.delete('/api/planting-calendar/crop/Dup Zone Crop?all=true').set('Cookie', cookie);
+  });
+
+  it('PUT /api/planting-calendar/:id rejects rename onto existing crop in same zone', async function () {
+    const a = await request.post('/api/planting-calendar')
+      .set('Cookie', cookie)
+      .send({ name: 'Rename Target A', category: 'flower', zone_group: 'temperate' });
+    const b = await request.post('/api/planting-calendar')
+      .set('Cookie', cookie)
+      .send({ name: 'Rename Target B', category: 'flower', zone_group: 'temperate' });
+    assert.strictEqual(a.status, 201);
+    assert.strictEqual(b.status, 201);
+    const res = await request.put(`/api/planting-calendar/${b.body.crops[0].id}`)
+      .set('Cookie', cookie)
+      .send({ name: 'Rename Target A', category: 'flower' });
+    assert.strictEqual(res.status, 409);
+    await request.delete('/api/planting-calendar/crop/Rename Target A?all=true').set('Cookie', cookie);
+    await request.delete('/api/planting-calendar/crop/Rename Target B?all=true').set('Cookie', cookie);
+  });
+});
