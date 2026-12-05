@@ -25,7 +25,11 @@ describe('Plant Stage Capitalization & Houseplant Stages', function () {
   });
 
   describe('Frontend Definitions & Formatting (app.js)', function () {
-    const appJsContent = fs.readFileSync(path.join(__dirname, '../public/js/app.js'), 'utf8');
+    const appJsContent = [
+      fs.readFileSync(path.join(__dirname, '../public/js/utils.js'), 'utf8'),
+      fs.readFileSync(path.join(__dirname, '../public/js/pages/plants.js'), 'utf8'),
+      fs.readFileSync(path.join(__dirname, '../public/js/pages/dashboard.js'), 'utf8'),
+    ].join('\n');
 
     it('defines STAGE_LABELS mapping all stages to properly capitalized strings', function () {
       assert.ok(appJsContent.includes("thriving: 'Thriving'"), "STAGE_LABELS should map thriving to 'Thriving'");

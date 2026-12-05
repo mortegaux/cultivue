@@ -27,6 +27,7 @@
   ],
   "scripts": {
     "start": "node server/index.js",
+    "lint": "eslint server public/js/app.js public/js/api.js public/js/state.js public/js/utils.js public/js/components public/js/pages",
     "test": "mocha tests/auth.test.js tests/api.test.js tests/migrations.test.js tests/calendar-plant.test.js tests/stage-capitalization.test.js tests/garden-types-accordion.test.js tests/recurring-tasks.test.js --timeout 10000 --exit",
     "test:coverage": "c8 --reporter=text --reporter=html mocha tests/auth.test.js tests/api.test.js tests/migrations.test.js tests/calendar-plant.test.js tests/stage-capitalization.test.js tests/garden-types-accordion.test.js tests/recurring-tasks.test.js --timeout 10000 --exit"
   },
@@ -41,7 +42,10 @@
     "helmet": "^7.1.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "c8": "^12.0.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "mocha": "^12.0.3",
     "supertest": "^6.3.3"
   }

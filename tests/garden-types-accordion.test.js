@@ -92,7 +92,7 @@ describe('Garden Types Accordion & Container Controls', function () {
   });
 
   describe('Frontend Accordion Implementation', function () {
-    const appJs = fs.readFileSync(path.join(__dirname, '../public/js/app.js'), 'utf8');
+    const appJs = fs.readFileSync(path.join(__dirname, '../public/js/pages/settings.js'), 'utf8');
     const apiJs = fs.readFileSync(path.join(__dirname, '../public/js/api.js'), 'utf8');
     const stylesCss = fs.readFileSync(path.join(__dirname, '../public/css/styles.css'), 'utf8');
 
