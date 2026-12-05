@@ -3,7 +3,7 @@
  * Run: node server/seed-test-data.js
  */
 const db = require('./database');
-const { v4: uuidv4 } = require('uuid');
+const { randomUUID: uuidv4 } = require('crypto');
 
 function id() { return uuidv4(); }
 function isoDate(daysAgo = 0) {

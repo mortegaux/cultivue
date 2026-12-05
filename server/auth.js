@@ -1,5 +1,6 @@
 const { betterAuth } = require('better-auth');
 const { username } = require('better-auth/plugins');
+const { hashPassword, verifyPassword } = require('better-auth/crypto');
 const db = require('./database');
 const bcrypt = require('bcryptjs');
 
@@ -200,6 +201,9 @@ async function loginUser(usernameStr, password, ip) {
 }
 
 async function changePassword(userId, currentPassword, newPassword) {
+  if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+    return { error: 'Invalid password input' };
+  }
   const pwError = validatePasswordStrength(newPassword);
   if (pwError) return { error: pwError };
 
@@ -211,17 +215,18 @@ async function changePassword(userId, currentPassword, newPassword) {
     return { error: 'Account not found' };
   }
 
-  const valid = await bcrypt.compare(currentPassword, account.password);
+  const valid = await verifyPassword({ hash: account.password, password: currentPassword });
   if (!valid) {
     return { error: 'Current password is incorrect' };
   }
 
-  const newHash = await bcrypt.hash(newPassword, 12);
+  const accountHash = await hashPassword(newPassword);
   db.prepare('UPDATE account SET password = ?, updatedAt = ? WHERE userId = ? AND providerId = ?')
-    .run(newHash, new Date().toISOString(), userId, 'credential');
+    .run(accountHash, new Date().toISOString(), userId, 'credential');
 
+  const legacyHash = await bcrypt.hash(newPassword, 12);
   db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?')
-    .run(newHash, userId);
+    .run(legacyHash, userId);
 
   return { success: true };
 }
@@ -233,7 +238,7 @@ function requireAuth(req, res, next) {
   }
 
   const session = db.prepare(
-    `SELECT s.*, u.id as uid, u.name, u.email, u.username, u.role, u.is_admin 
+    `SELECT s.*, u.id as uid, u.name, u.email, u.username, u.role 
      FROM "session" s 
      JOIN "user" u ON s.userId = u.id 
      WHERE s.token = ? AND s.expiresAt > ?`
@@ -249,7 +254,7 @@ function requireAuth(req, res, next) {
     id: session.uid,
     username: session.username || session.email,
     display_name: session.name,
-    is_admin: session.role === 'admin' || !!session.is_admin,
+    is_admin: session.role === 'admin',
   };
   next();
 }
@@ -281,9 +286,10 @@ async function resetUserPassword(userId, newPassword) {
   const pwError = validatePasswordStrength(newPassword);
   if (pwError) return { error: pwError };
 
-  const hash = await bcrypt.hash(newPassword, 12);
-  db.prepare('UPDATE account SET password = ?, updatedAt = ? WHERE userId = ? AND providerId = ?').run(hash, new Date().toISOString(), userId, 'credential');
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, userId);
+  const accountHash = await hashPassword(newPassword);
+  const legacyHash = await bcrypt.hash(newPassword, 12);
+  db.prepare('UPDATE account SET password = ?, updatedAt = ? WHERE userId = ? AND providerId = ?').run(accountHash, new Date().toISOString(), userId, 'credential');
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(legacyHash, userId);
   db.prepare('DELETE FROM "session" WHERE userId = ?').run(userId);
   return { success: true };
 }
@@ -300,6 +306,8 @@ function deleteUser(userId) {
   const deleteTx = db.transaction(() => {
     db.prepare('DELETE FROM "session" WHERE userId = ?').run(userId);
     db.prepare('DELETE FROM account WHERE userId = ?').run(userId);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM audit_log WHERE user_id = ?').run(userId);
     db.prepare('DELETE FROM "user" WHERE id = ?').run(userId);
     db.prepare('DELETE FROM users WHERE id = ?').run(userId);
   });

@@ -2,7 +2,7 @@
 
 const crypto = require('crypto');
 const db = require('./database');
-const { v4: uuidv4 } = require('uuid');
+const { randomUUID: uuidv4 } = require('crypto');
 
 const API_KEY_BYTES = 32;
 const API_KEY_PREFIX_LEN = 8;

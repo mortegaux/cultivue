@@ -14,7 +14,7 @@ const { logAudit, getAuditLogs } = require('./audit');
 const { getSetting, setSetting, getAllSettings, isSetupCompleted } = require('./settings');
 const V = require('./validate');
 const recurrence = require('./recurrence');
-const { v4: uuidv4 } = require('uuid');
+const { randomUUID: uuidv4 } = require('crypto');
 const {
   listDevices, getDevice, createDevice, updateDevice, deleteDevice,
   createApiKey, listApiKeys, deleteApiKey, authenticateApiKey,
@@ -22,8 +22,9 @@ const {
 } = require('./devices');
 const {
   VALID_EVENTS,
-  listWebhooks, getWebhook, createWebhook, updateWebhook, deleteWebhook,
-  getWebhookLogs, fireWebhook, isWebhookUrlAllowed,
+  listWebhooks, getWebhook, getWebhookRaw, createWebhook, updateWebhook, deleteWebhook,
+  getWebhookLogs, fireWebhook, isWebhookUrlAllowed, resolveAndValidateWebhookUrl,
+  sendPinnedJsonRequest,
 } = require('./webhooks');
 
 const app = express();
@@ -89,6 +90,21 @@ app.set('trust proxy', 1);
 function getClientIP(req) {
   return req.ip || req.connection.remoteAddress || 'unknown';
 }
+
+function recordExists(table, id) {
+  return Boolean(db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id));
+}
+
+app.get('/api/health', (req, res) => {
+  try {
+    db.prepare('SELECT 1').get();
+    res.json({ status: 'ok' });
+  } catch {
+    res.status(503).json({ status: 'error' });
+  }
+});
+
+app.use('/api', apiLimiter);
 
 function sessionCookieOpts(expires) {
   // Secure cookies in production by default; COOKIE_SECURE explicitly overrides.
@@ -266,27 +282,35 @@ app.post('/api/admin/users', requireAuth, requireAdmin, authLimiter, async (req,
   }
 });
 
+function isValidUserId(id) {
+  return typeof id === 'string' && (V.isUUID(id) || /^[a-zA-Z0-9_-]{8,64}$/.test(id));
+}
+
 app.patch('/api/admin/users/:id/active', requireAuth, requireAdmin, (req, res) => {
-  if (!V.isUUID(req.params.id)) return res.status(400).json({ error: 'Invalid ID' });
+  if (!isValidUserId(req.params.id)) return res.status(400).json({ error: 'Invalid ID' });
   if (req.params.id === req.user.id) return res.status(400).json({ error: 'Cannot deactivate yourself' });
+
+  const target = db.prepare('SELECT username FROM users WHERE id=?').get(req.params.id);
+  if (!target) return res.status(404).json({ error: 'User not found' });
 
   const active = !!req.body.is_active;
   setUserActive(req.params.id, active);
 
-  const target = db.prepare('SELECT username FROM users WHERE id=?').get(req.params.id);
-  logAudit(req.user, 'update', 'user', req.params.id, `${active ? 'Activated' : 'Deactivated'} user "${target?.username}"`, getClientIP(req));
+  logAudit(req.user, 'update', 'user', req.params.id, `${active ? 'Activated' : 'Deactivated'} user "${target.username}"`, getClientIP(req));
   res.json({ success: true });
 });
 
 app.post('/api/admin/users/:id/reset-password', requireAuth, requireAdmin, authLimiter, async (req, res) => {
   try {
-    if (!V.isUUID(req.params.id)) return res.status(400).json({ error: 'Invalid ID' });
+    if (!isValidUserId(req.params.id)) return res.status(400).json({ error: 'Invalid ID' });
+
+    const target = db.prepare('SELECT username FROM users WHERE id=?').get(req.params.id);
+    if (!target) return res.status(404).json({ error: 'User not found' });
 
     const result = await resetUserPassword(req.params.id, req.body.password);
     if (result.error) return res.status(400).json({ error: result.error });
 
-    const target = db.prepare('SELECT username FROM users WHERE id=?').get(req.params.id);
-    logAudit(req.user, 'update', 'user', req.params.id, `Reset password for "${target?.username}"`, getClientIP(req));
+    logAudit(req.user, 'update', 'user', req.params.id, `Reset password for "${target.username}"`, getClientIP(req));
     res.json({ success: true });
   } catch (err) {
     console.error('Reset password error:', err);
@@ -295,7 +319,7 @@ app.post('/api/admin/users/:id/reset-password', requireAuth, requireAdmin, authL
 });
 
 app.delete('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
-  if (!V.isUUID(req.params.id)) return res.status(400).json({ error: 'Invalid ID' });
+  if (!isValidUserId(req.params.id)) return res.status(400).json({ error: 'Invalid ID' });
   if (req.params.id === req.user.id) return res.status(400).json({ error: 'Cannot delete yourself' });
 
   const target = db.prepare('SELECT id, username, is_admin FROM users WHERE id=?').get(req.params.id);
@@ -311,7 +335,12 @@ app.delete('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
 
 // === Settings API (admin) ===
 app.get('/api/settings', requireAuth, (req, res) => {
-  res.json(getAllSettings());
+  const settings = getAllSettings();
+  const { perenual_api_key, ...safeSettings } = settings;
+  res.json({
+    ...safeSettings,
+    perenual_api_key_configured: Boolean(perenual_api_key),
+  });
 });
 
 app.put('/api/settings/:key', requireAuth, requireAdmin, (req, res) => {
@@ -561,7 +590,7 @@ app.use('/api/gardens', requireAuth);
 app.use('/api/logs', requireAuth);
 app.use('/api/tasks', requireAuth);
 app.use('/api/plants', requireAuth);
-app.use('/api/audit', requireAuth);
+app.use('/api/audit', requireAuth, requireAdmin);
 
 // === Gardens API ===
 app.get('/api/gardens', (req, res) => {
@@ -579,6 +608,11 @@ app.post('/api/gardens', (req, res) => {
 
   if (!name) {
     return res.status(400).json({ error: 'Garden name is required' });
+  }
+  if (req.body.location_id != null && req.body.location_id !== '') {
+    if (!location_id || !recordExists('locations', location_id)) {
+      return res.status(400).json({ error: 'Invalid location_id' });
+    }
   }
 
   const id = uuidv4();
@@ -601,6 +635,11 @@ app.put('/api/gardens/:id', (req, res) => {
 
   if (!name) {
     return res.status(400).json({ error: 'Invalid input' });
+  }
+  if (req.body.location_id != null && req.body.location_id !== '') {
+    if (!location_id || !recordExists('locations', location_id)) {
+      return res.status(400).json({ error: 'Invalid location_id' });
+    }
   }
 
   db.prepare('UPDATE gardens SET name=?, system_type=?, plant_types=?, is_active=?, garden_type_id=?, location_id=? WHERE id=?')
@@ -649,17 +688,27 @@ app.get('/api/gardens/:gardenId/logs', (req, res) => {
 
 app.post('/api/gardens/:gardenId/logs', (req, res) => {
   if (!V.isUUID(req.params.gardenId)) return res.status(400).json({ error: 'Invalid ID' });
+  if (!recordExists('gardens', req.params.gardenId)) return res.status(404).json({ error: 'Garden not found' });
 
-  const ph = V.num(req.body.ph, 0, 14);
-  const ppm = V.int(req.body.ppm, 0, 100000);
-  const water_temp = V.num(req.body.water_temp, -10, 60);
+  let ph = V.num(req.body.ph, 0, 14);
+  let ppm = V.int(req.body.ppm, 0, 100000);
+  let water_temp = V.num(req.body.water_temp, -10, 60);
   const nutrients = V.str(req.body.nutrients, 500);
   const notes = V.str(req.body.notes, 2000);
 
-  // Build metric_data from either explicit metric_data or legacy fields
-  let metricData = req.body.metric_data || {};
-  if (typeof metricData === 'string') { try { metricData = JSON.parse(metricData); } catch { metricData = {}; } }
-  // Merge legacy fields into metric_data
+  let metricData = req.body.metric_data === undefined ? {} : req.body.metric_data;
+  if (typeof metricData === 'string') {
+    try { metricData = JSON.parse(metricData); } catch { return res.status(400).json({ error: 'Invalid metric_data JSON' }); }
+  }
+  if (!metricData || typeof metricData !== 'object' || Array.isArray(metricData)) {
+    return res.status(400).json({ error: 'metric_data must be an object' });
+  }
+  metricData = { ...metricData };
+
+  // Sync metric_data <-> legacy columns in both directions
+  if (ph == null && metricData.ph != null) ph = V.num(metricData.ph, 0, 14);
+  if (ppm == null && metricData.ppm != null) ppm = V.int(metricData.ppm, 0, 100000);
+  if (water_temp == null && metricData.water_temp != null) water_temp = V.num(metricData.water_temp, -10, 60);
   if (ph != null && metricData.ph == null) metricData.ph = ph;
   if (ppm != null && metricData.ppm == null) metricData.ppm = ppm;
   if (water_temp != null && metricData.water_temp == null) metricData.water_temp = water_temp;
@@ -793,6 +842,16 @@ app.post('/api/tasks', requireAuth, (req, res) => {
   if (!title || !due_date) {
     return res.status(400).json({ error: 'Title and due date are required' });
   }
+  if (req.body.garden_id != null && req.body.garden_id !== '') {
+    if (!garden_id || !recordExists('gardens', garden_id)) {
+      return res.status(400).json({ error: 'Invalid garden_id' });
+    }
+  }
+  if (req.body.plant_id != null && req.body.plant_id !== '') {
+    if (!plant_id || !recordExists('plants', plant_id)) {
+      return res.status(400).json({ error: 'Invalid plant_id' });
+    }
+  }
 
   const effectiveDueTime = due_time || (times_of_day.length ? times_of_day[0] : null);
   const id = uuidv4();
@@ -818,6 +877,7 @@ app.post('/api/tasks', requireAuth, (req, res) => {
 
 app.post('/api/gardens/:gardenId/tasks', (req, res) => {
   if (!V.isUUID(req.params.gardenId)) return res.status(400).json({ error: 'Invalid ID' });
+  if (!recordExists('gardens', req.params.gardenId)) return res.status(404).json({ error: 'Garden not found' });
 
   const title = V.reqStr(req.body.title, 200);
   const description = V.str(req.body.description, 2000);
@@ -838,6 +898,16 @@ app.post('/api/gardens/:gardenId/tasks', (req, res) => {
 
   if (!title || !due_date) {
     return res.status(400).json({ error: 'Title and due date are required' });
+  }
+  if (req.body.garden_id != null && req.body.garden_id !== '') {
+    if (!garden_id || !recordExists('gardens', garden_id)) {
+      return res.status(400).json({ error: 'Invalid garden_id' });
+    }
+  }
+  if (req.body.plant_id != null && req.body.plant_id !== '') {
+    if (!plant_id || !recordExists('plants', plant_id)) {
+      return res.status(400).json({ error: 'Invalid plant_id' });
+    }
   }
 
   const effectiveDueTime = due_time || (times_of_day.length ? times_of_day[0] : null);
@@ -1015,6 +1085,7 @@ app.get('/api/gardens/:gardenId/plants', (req, res) => {
 
 app.post('/api/gardens/:gardenId/plants', (req, res) => {
   if (!V.isUUID(req.params.gardenId)) return res.status(400).json({ error: 'Invalid ID' });
+  if (!recordExists('gardens', req.params.gardenId)) return res.status(404).json({ error: 'Garden not found' });
 
   const name = V.reqStr(req.body.name, 100);
   const plant_type = V.enumVal(req.body.plant_type, V.PLANT_TYPES);
@@ -1028,6 +1099,11 @@ app.post('/api/gardens/:gardenId/plants', (req, res) => {
 
   if (!name || !plant_type || !species) {
     return res.status(400).json({ error: 'Name, plant type, and species are required' });
+  }
+  if (req.body.seed_id != null && req.body.seed_id !== '') {
+    if (!seed_id || !recordExists('seeds', seed_id)) {
+      return res.status(400).json({ error: 'Invalid seed_id' });
+    }
   }
 
   const id = uuidv4();
@@ -1058,6 +1134,11 @@ app.put('/api/plants/:id', (req, res) => {
 
   if (!name || !plant_type || !species) {
     return res.status(400).json({ error: 'Invalid input' });
+  }
+  if (req.body.seed_id != null && req.body.seed_id !== '') {
+    if (!seed_id || !recordExists('seeds', seed_id)) {
+      return res.status(400).json({ error: 'Invalid seed_id' });
+    }
   }
 
   db.prepare(`UPDATE plants SET name=?, plant_type=?, species=?, seeded_date=?, transplanted_date=?, current_stage=?, notes=?, harvest_date=?, yield_amount=?, is_active=?, initial_ph=?, initial_ppm=?, seed_id=? WHERE id=?`)
@@ -1286,6 +1367,11 @@ app.post('/api/devices', requireAuth, requireAdmin, (req, res) => {
   if (!name) return res.status(400).json({ error: 'Device name is required' });
 
   const gardenId = req.body.garden_id && V.isUUID(req.body.garden_id) ? req.body.garden_id : null;
+  if (req.body.garden_id != null && req.body.garden_id !== '') {
+    if (!gardenId || !recordExists('gardens', gardenId)) {
+      return res.status(400).json({ error: 'Invalid garden_id' });
+    }
+  }
   const deviceType = V.enumVal(req.body.device_type, ['sensor', 'controller', 'gateway']) || 'sensor';
   const description = V.str(req.body.description, 500);
 
@@ -1307,6 +1393,11 @@ app.put('/api/devices/:id', requireAuth, requireAdmin, (req, res) => {
   if (!name) return res.status(400).json({ error: 'Device name is required' });
 
   const gardenId = req.body.garden_id && V.isUUID(req.body.garden_id) ? req.body.garden_id : null;
+  if (req.body.garden_id != null && req.body.garden_id !== '') {
+    if (!gardenId || !recordExists('gardens', gardenId)) {
+      return res.status(400).json({ error: 'Invalid garden_id' });
+    }
+  }
   const deviceType = V.enumVal(req.body.device_type, ['sensor', 'controller', 'gateway']) || 'sensor';
   const description = V.str(req.body.description, 500);
   const isActive = req.body.is_active !== false;
@@ -1398,8 +1489,12 @@ app.post('/api/webhooks', requireAuth, requireAdmin, async (req, res) => {
   if (!(await isWebhookUrlAllowed(url))) return res.status(400).json({ error: 'URL must be a public http(s) address' });
 
   const secret = V.str(req.body.secret, 200);
-  const events = Array.isArray(req.body.events) ? req.body.events : [];
-  const retryCount = V.int(req.body.retry_count, 0, 10) || 3;
+  const rawEvents = Array.isArray(req.body.events) ? req.body.events : [];
+  const events = rawEvents.filter(e => VALID_EVENTS.includes(e));
+  if (events.length === 0 || events.length !== rawEvents.length) {
+    return res.status(400).json({ error: 'At least one valid webhook event is required' });
+  }
+  const retryCount = V.int(req.body.retry_count, 0, 10) ?? 3;
 
   const webhook = createWebhook(name, url, secret, events, retryCount);
   logAudit(req.user, 'create', 'webhook', webhook.id, `Created webhook "${name}"`, getClientIP(req));
@@ -1415,9 +1510,13 @@ app.put('/api/webhooks/:id', requireAuth, requireAdmin, async (req, res) => {
   if (!(await isWebhookUrlAllowed(url))) return res.status(400).json({ error: 'URL must be a public http(s) address' });
 
   const secret = V.str(req.body.secret, 200);
-  const events = Array.isArray(req.body.events) ? req.body.events : [];
+  const rawEvents = Array.isArray(req.body.events) ? req.body.events : [];
+  const events = rawEvents.filter(e => VALID_EVENTS.includes(e));
+  if (events.length === 0 || events.length !== rawEvents.length) {
+    return res.status(400).json({ error: 'At least one valid webhook event is required' });
+  }
   const isActive = req.body.is_active !== false;
-  const retryCount = V.int(req.body.retry_count, 0, 10) || 3;
+  const retryCount = V.int(req.body.retry_count, 0, 10) ?? 3;
 
   updateWebhook(req.params.id, name, url, secret, events, isActive, retryCount);
   logAudit(req.user, 'update', 'webhook', req.params.id, `Updated webhook "${name}"`, getClientIP(req));
@@ -1440,26 +1539,32 @@ app.get('/api/webhooks/:id/logs', requireAuth, requireAdmin, (req, res) => {
 
 app.post('/api/webhooks/:id/test', requireAuth, requireAdmin, async (req, res) => {
   if (!V.isUUID(req.params.id)) return res.status(400).json({ error: 'Invalid ID' });
-  const wh = getWebhook(req.params.id);
+  const wh = getWebhookRaw(req.params.id);
   if (!wh) return res.status(404).json({ error: 'Not found' });
 
+  const validation = await resolveAndValidateWebhookUrl(wh.url);
+  if (!validation.allowed) {
+    return res.status(400).json({ error: 'Webhook URL is not a permitted public http(s) address' });
+  }
+
   const testPayload = { event: 'test', webhook_id: wh.id, timestamp: new Date().toISOString(), message: 'Test webhook from CultiVue' };
+  const bodyStr = JSON.stringify(testPayload);
 
   try {
     const headers = { 'Content-Type': 'application/json', 'X-Webhook-Event': 'test' };
     if (wh.secret) {
       const crypto = require('crypto');
-      const sig = crypto.createHmac('sha256', wh.secret).update(JSON.stringify(testPayload)).digest('hex');
+      const sig = crypto.createHmac('sha256', wh.secret).update(bodyStr).digest('hex');
       headers['X-Webhook-Signature'] = `sha256=${sig}`;
     }
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-    const response = await fetch(wh.url, { method: 'POST', headers, body: JSON.stringify(testPayload), signal: controller.signal });
-    clearTimeout(timeout);
-    const body = await response.text().catch(() => '');
-    res.json({ success: response.ok, status: response.status, body: body.slice(0, 500) });
-  } catch (err) {
-    res.json({ success: false, status: 0, body: err.message });
+    const response = await sendPinnedJsonRequest(wh.url, headers, bodyStr, validation.resolvedAddress, validation.family);
+    res.json({
+      success: response.ok,
+      status: response.status,
+      message: response.ok ? 'Webhook delivered' : `Webhook returned HTTP ${response.status}`,
+    });
+  } catch {
+    res.json({ success: false, status: 0, message: 'Webhook delivery failed' });
   }
 });
 
@@ -1734,9 +1839,23 @@ app.delete('/api/planting-calendar/:id', requireAuth, (req, res) => {
   res.json({ success: true });
 });
 
+// Unknown API routes return JSON 404
+app.all('/api/*', (req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
+
 // SPA fallback
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
+});
+
+// Global JSON error handler
+app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid JSON payload' });
+  }
+  console.error('Unhandled error:', err);
+  res.status(500).json({ error: 'Server error' });
 });
 
 const PORT = process.env.PORT || 3000;

@@ -9,19 +9,23 @@ process.env.NODE_ENV = 'test';
 // Use a temp DB for tests
 const testDbPath = path.join(__dirname, '..', 'data', 'test.db');
 
-beforeEach(function () {
-  // Set env before requiring anything
-  process.env.DB_PATH = testDbPath;
-  try { fs.unlinkSync(testDbPath); } catch { /* ok */ }
+function cleanupDbFiles(basePath) {
+  for (const suffix of ['', '-wal', '-shm']) {
+    try { fs.unlinkSync(basePath + suffix); } catch { /* ok */ }
+  }
+}
 
-  // Clear require cache for server modules
-  Object.keys(require.cache).forEach(key => {
-    if (key.includes('/server/')) {
-      delete require.cache[key];
-    }
-  });
+before(function () {
+  process.env.DB_PATH = testDbPath;
+  cleanupDbFiles(testDbPath);
 });
 
 after(function () {
-  try { fs.unlinkSync(testDbPath); } catch { /* ok */ }
+  try {
+    const dbPath = require.resolve('../server/database');
+    if (require.cache[dbPath]) {
+      require.cache[dbPath].exports.close();
+    }
+  } catch { /* ok */ }
+  cleanupDbFiles(testDbPath);
 });

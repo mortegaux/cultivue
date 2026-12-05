@@ -527,10 +527,13 @@ function renderPage() {
 
 // === Utility ===
 function esc(str) {
-  if (!str) return '';
-  const d = document.createElement('div');
-  d.textContent = str;
-  return d.innerHTML;
+  if (str == null) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 // Today's date as YYYY-MM-DD in *local* time. (new Date().toISOString()
@@ -1856,6 +1859,8 @@ async function renderLogs(main) {
   }
   document.getElementById('logsDateFrom').addEventListener('change', reloadWithDates);
   document.getElementById('logsDateTo').addEventListener('change', reloadWithDates);
+  document.getElementById('addLogBtn').addEventListener('click', () => showAddLogModal(garden));
+  document.getElementById('exportLogsBtn').addEventListener('click', () => API.exportLogs(garden.id));
 
   document.querySelectorAll('[data-range]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1871,9 +1876,6 @@ async function renderLogs(main) {
   });
 
   async function loadLogsForGarden(g) {
-    document.getElementById('addLogBtn').addEventListener('click', () => showAddLogModal(g));
-    document.getElementById('exportLogsBtn').addEventListener('click', () => API.exportLogs(g.id));
-
     const container = document.getElementById('logsContent');
     const from = document.getElementById('logsDateFrom').value;
     const to = document.getElementById('logsDateTo').value;
@@ -3204,11 +3206,12 @@ function showAddSeedModal() {
   document.getElementById('seedForm').addEventListener('submit', async e => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    await API.createSeed({
+      const parsedQty = parseInt(fd.get('quantity'), 10);
+      await API.createSeed({
       name: fd.get('name'), variety: fd.get('variety') || null, supplier: fd.get('supplier') || null,
       purchase_date: fd.get('purchase_date') || null,
       purchase_price: fd.get('purchase_price') ? parseFloat(fd.get('purchase_price')) : null,
-      quantity: parseInt(fd.get('quantity')) || 1, quantity_unit: fd.get('quantity_unit'),
+      quantity: Number.isNaN(parsedQty) ? 1 : parsedQty, quantity_unit: fd.get('quantity_unit'),
       expected_germination_rate: fd.get('expected_germination_rate') ? parseInt(fd.get('expected_germination_rate')) : null,
       days_to_germination: fd.get('days_to_germination') ? parseInt(fd.get('days_to_germination')) : null,
       notes: fd.get('notes') || null
@@ -3247,11 +3250,12 @@ function showEditSeedModal(seed) {
   document.getElementById('seedForm').addEventListener('submit', async e => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    await API.updateSeed(seed.id, {
+      const parsedQty = parseInt(fd.get('quantity'), 10);
+      await API.updateSeed(seed.id, {
       name: fd.get('name'), variety: fd.get('variety') || null, supplier: fd.get('supplier') || null,
       purchase_date: fd.get('purchase_date') || null,
       purchase_price: fd.get('purchase_price') ? parseFloat(fd.get('purchase_price')) : null,
-      quantity: parseInt(fd.get('quantity')) || 1, quantity_unit: fd.get('quantity_unit'),
+      quantity: Number.isNaN(parsedQty) ? 1 : parsedQty, quantity_unit: fd.get('quantity_unit'),
       expected_germination_rate: fd.get('expected_germination_rate') ? parseInt(fd.get('expected_germination_rate')) : null,
       days_to_germination: fd.get('days_to_germination') ? parseInt(fd.get('days_to_germination')) : null,
       notes: fd.get('notes') || null
@@ -4023,7 +4027,7 @@ async function renderSettings(main) {
               <div class="settings-item-desc">For plant lookup in the Planting Calendar. Get a key at perenual.com</div>
             </div>
             <div style="display:flex;gap:8px">
-              <input class="form-input" id="perenualKeyInput" type="password" value="${esc(settings.perenual_api_key || '')}" style="width:200px" placeholder="Enter API key">
+              <input class="form-input" id="perenualKeyInput" type="password" value="" style="width:240px" placeholder="${settings.perenual_api_key_configured ? 'Configured (enter new key to replace)' : 'Enter API key'}" autocomplete="off">
               <button class="btn btn-secondary btn-sm" type="button" id="savePerenualKey">Save</button>
             </div>
           </div>
@@ -4176,10 +4180,14 @@ async function renderSettings(main) {
     loadWebhooksPanel();
     document.getElementById('createWebhookBtn').addEventListener('click', showCreateWebhookModal);
     document.getElementById('savePerenualKey')?.addEventListener('click', async () => {
-      const val = document.getElementById('perenualKeyInput').value.trim();
+      const input = document.getElementById('perenualKeyInput');
+      const val = input.value.trim();
       try {
         await API.updateSetting('perenual_api_key', val);
-        toast('Perenual API key saved');
+        state.settings.perenual_api_key_configured = Boolean(val);
+        input.value = '';
+        input.placeholder = val ? 'Configured (enter new key to replace)' : 'Enter API key';
+        toast(val ? 'Perenual API key saved' : 'Perenual API key cleared');
       } catch { toast('Failed to save API key', 'error'); }
     });
   }
@@ -4522,7 +4530,7 @@ function showCreateDeviceModal() {
       document.getElementById('doneKey').addEventListener('click', () => { closeModal(); loadDevicesPanel(); });
     } catch (err) {
       const errEl = document.getElementById('modalError');
-      if (errEl) errEl.textContent = err.message || 'Failed to create device';
+      if (errEl) { errEl.textContent = err.message || 'Failed to create device'; errEl.classList.add('visible'); }
     }
   });
 }
@@ -4658,7 +4666,7 @@ function showCreateWebhookModal() {
       loadWebhooksPanel();
     } catch (err) {
       const errEl = document.getElementById('modalError');
-      if (errEl) errEl.textContent = err.message || 'Failed to create webhook';
+      if (errEl) { errEl.textContent = err.message || 'Failed to create webhook'; errEl.classList.add('visible'); }
     }
   });
 }

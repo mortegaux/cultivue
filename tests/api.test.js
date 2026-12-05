@@ -411,3 +411,88 @@ describe('Planting Calendar API', function () {
     await request.delete(`/api/plants/${res.body.id}`).set('Cookie', cookie);
   });
 });
+
+describe('Security & Reliability Regression Tests', function () {
+  let adminCookie, regCookie, gardenId;
+
+  before(async function () {
+    adminCookie = await getAdminCookie();
+    const g = await request.post('/api/gardens')
+      .set('Cookie', adminCookie)
+      .send({ name: 'Regression Garden', garden_type_id: 'hydro-dwc', plant_types: ['vegetables'] });
+    gardenId = g.body.id;
+
+    await request.post('/api/admin/users')
+      .set('Cookie', adminCookie)
+      .send({ username: 'wave1reg', display_name: 'Wave1 User', password: 'Password123', is_admin: false });
+    const login = await request.post('/api/auth/login')
+      .send({ username: 'wave1reg', password: 'Password123' });
+    regCookie = (login.headers['set-cookie'] || []).map(c => c.split(';')[0]).join('; ');
+  });
+
+  after(async function () {
+    if (gardenId) await request.delete(`/api/gardens/${gardenId}`).set('Cookie', adminCookie);
+  });
+
+  it('GET /api/health returns 200 ok', async function () {
+    const res = await request.get('/api/health');
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.status, 'ok');
+  });
+
+  it('unknown /api/* route returns 404 JSON', async function () {
+    const res = await request.get('/api/nonexistent-endpoint');
+    assert.strictEqual(res.status, 404);
+    assert.strictEqual(res.body.error, 'Not found');
+  });
+
+  it('GET /api/settings redacts perenual_api_key', async function () {
+    await request.put('/api/settings/perenual_api_key').set('Cookie', adminCookie).send({ value: 'secret-key-123' });
+    const res = await request.get('/api/settings').set('Cookie', regCookie);
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.perenual_api_key, undefined);
+    assert.strictEqual(res.body.perenual_api_key_configured, true);
+  });
+
+  it('GET /api/audit requires admin', async function () {
+    const reg = await request.get('/api/audit').set('Cookie', regCookie);
+    assert.strictEqual(reg.status, 403);
+    const adm = await request.get('/api/audit').set('Cookie', adminCookie);
+    assert.strictEqual(adm.status, 200);
+  });
+
+  it('POST /api/gardens/:gardenId/logs syncs metric_data and rejects non-object metric_data', async function () {
+    const bad = await request.post(`/api/gardens/${gardenId}/logs`)
+      .set('Cookie', adminCookie)
+      .send({ metric_data: ['not', 'an', 'object'] });
+    assert.strictEqual(bad.status, 400);
+
+    const ok = await request.post(`/api/gardens/${gardenId}/logs`)
+      .set('Cookie', adminCookie)
+      .send({ metric_data: { ph: 6.1, ppm: 950, water_temp: 20.5 } });
+    assert.strictEqual(ok.status, 201);
+    assert.strictEqual(ok.body.ph, 6.1);
+    assert.strictEqual(ok.body.ppm, 950);
+    assert.strictEqual(ok.body.water_temp, 20.5);
+  });
+
+  it('returns 404/400 on nonexistent parent or optional foreign keys', async function () {
+    const missingId = '00000000-0000-0000-0000-000000000000';
+    const r1 = await request.post(`/api/gardens/${missingId}/logs`).set('Cookie', adminCookie).send({ ph: 6.0 });
+    assert.strictEqual(r1.status, 404);
+    const r2 = await request.post('/api/tasks').set('Cookie', adminCookie).send({ title: 'T', due_date: '2026-05-01', garden_id: missingId });
+    assert.strictEqual(r2.status, 400);
+  });
+
+  it('POST /api/webhooks rejects SSRF URLs and empty/invalid events', async function () {
+    const badUrl = await request.post('/api/webhooks')
+      .set('Cookie', adminCookie)
+      .send({ name: 'Bad', url: 'http://169.254.169.254/latest/meta-data/', events: ['harvest'] });
+    assert.strictEqual(badUrl.status, 400);
+
+    const badEvents = await request.post('/api/webhooks')
+      .set('Cookie', adminCookie)
+      .send({ name: 'BadEv', url: 'https://example.com/hook', events: [] });
+    assert.strictEqual(badEvents.status, 400);
+  });
+});
