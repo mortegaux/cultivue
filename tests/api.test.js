@@ -708,3 +708,57 @@ describe('Planting Calendar API', function () {
     await request.delete('/api/planting-calendar/crop/Rename Target B?all=true').set('Cookie', cookie);
   });
 });
+
+// Perenual proxy hardening (#25)
+describe('Perenual lookup proxy', function () {
+  let cookie;
+  const origFetch = global.fetch;
+
+  before(async function () {
+    cookie = await getAdminCookie();
+    await request.put('/api/settings/perenual_api_key').set('Cookie', cookie).send({ value: 'test-perenual-key' });
+  });
+
+  after(function () {
+    global.fetch = origFetch;
+  });
+
+  it('lookup returns 502 without leaking the upstream error body', async function () {
+    global.fetch = async () => ({
+      ok: false,
+      status: 500,
+      text: async () => 'UPSTREAM-SECRET-BODY leaked internals here',
+    });
+    const res = await request.get('/api/planting-calendar/lookup?q=zz-proxy-test-1').set('Cookie', cookie);
+    assert.strictEqual(res.status, 502);
+    assert.ok(!JSON.stringify(res.body).includes('UPSTREAM-SECRET-BODY'));
+    assert.ok(!JSON.stringify(res.body).includes('leaked internals'));
+  });
+
+  it('lookup returns 504 on timeout', async function () {
+    global.fetch = async () => { const e = new Error('aborted'); e.name = 'AbortError'; throw e; };
+    const res = await request.get('/api/planting-calendar/lookup?q=zz-proxy-test-2').set('Cookie', cookie);
+    assert.strictEqual(res.status, 504);
+  });
+
+  it('lookup returns generic 502 on network failure', async function () {
+    global.fetch = async () => { throw new Error('ECONNREFUSED connect fail'); };
+    const res = await request.get('/api/planting-calendar/lookup?q=zz-proxy-test-3').set('Cookie', cookie);
+    assert.strictEqual(res.status, 502);
+    assert.ok(!JSON.stringify(res.body).includes('ECONNREFUSED'));
+  });
+
+  it('lookup/:id returns 502 without leaking the upstream error body', async function () {
+    global.fetch = async () => ({ ok: false, status: 403, text: async () => 'UPSTREAM-SECRET-DETAIL' });
+    const res = await request.get('/api/planting-calendar/lookup/12345').set('Cookie', cookie);
+    assert.strictEqual(res.status, 502);
+    assert.ok(!JSON.stringify(res.body).includes('UPSTREAM-SECRET-DETAIL'));
+  });
+
+  it('lookup returns 400 when the API key is not configured', async function () {
+    await request.put('/api/settings/perenual_api_key').set('Cookie', cookie).send({ value: '' });
+    const res = await request.get('/api/planting-calendar/lookup?q=zz-proxy-test-4').set('Cookie', cookie);
+    assert.strictEqual(res.status, 400);
+    assert.match(res.body.error, /not configured/i);
+  });
+});
