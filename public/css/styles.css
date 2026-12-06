@@ -141,6 +141,7 @@ input, select, textarea { font: inherit; }
 }
 
 .brand-icon { font-size: 28px; color: var(--primary); }
+.brand-logo { width: 28px; height: 28px; border-radius: 6px; display: block; }
 .brand-text { font-size: 1.25rem; font-weight: 700; color: var(--text); }
 
 .nav-links { list-style: none; padding: 12px 8px; flex: 1; }
@@ -898,6 +899,7 @@ select.form-input {
   display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 32px;
 }
 .auth-card .brand svg { width: 32px; height: 32px; color: var(--green); }
+.auth-card .brand .brand-logo { width: 32px; height: 32px; border-radius: 7px; }
 .auth-card .brand .material-symbols-outlined { font-size: 32px; color: var(--green); }
 .auth-card .brand span { font-size: 1.5rem; font-weight: 700; color: var(--text); }
 .auth-heading {

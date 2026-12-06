@@ -13,7 +13,7 @@ function showAuth() {
   screen.innerHTML = `
     <div class="auth-card">
       <div class="brand">
-        <span class="material-symbols-outlined" aria-hidden="true">eco</span>
+        <img src="/favicon.svg" alt="" class="brand-logo" width="32" height="32">
         <span>CultiVue</span>
       </div>
       <h1 class="auth-heading">Sign in to your account</h1>
@@ -103,7 +103,7 @@ function showSetupWizard() {
     screen.innerHTML = `
       <div class="auth-card auth-card-wide">
         <div class="brand">
-          <span class="material-symbols-outlined" aria-hidden="true">eco</span>
+          <img src="/favicon.svg" alt="" class="brand-logo" width="32" height="32">
           <span>CultiVue Setup</span>
         </div>
         <div class="wizard-progress" role="progressbar" aria-valuenow="${wizardStep}" aria-valuemin="1" aria-valuemax="${totalSteps}" aria-label="Setup progress">
@@ -221,7 +221,7 @@ function showChangePassword(forced) {
   screen.innerHTML = `
     <div class="auth-card">
       <div class="brand">
-        <span class="material-symbols-outlined" aria-hidden="true">eco</span>
+        <img src="/favicon.svg" alt="" class="brand-logo" width="32" height="32">
         <span>CultiVue</span>
       </div>
       <h1 class="auth-heading">${forced ? 'Password Change Required' : 'Change Password'}</h1>
