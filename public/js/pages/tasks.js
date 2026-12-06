@@ -19,9 +19,9 @@ async function renderTasks(main) {
         ${state.gardens.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}
       </select>
       <div class="tabs" role="tablist">
-        <button class="tab active" role="tab" data-tab="active" type="button">Active</button>
-        <button class="tab" role="tab" data-tab="disabled" type="button" id="tabDisabled">Ended / Disabled</button>
-        <button class="tab" role="tab" data-tab="completed" type="button">Completed</button>
+        <button class="tab active" role="tab" aria-selected="true" data-tab="active" type="button">Active</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="disabled" type="button" id="tabDisabled">Ended / Disabled</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="completed" type="button">Completed</button>
       </div>
     </div>
     <div id="globalTasksList"><p class="loading-text">Loading...</p></div>
@@ -118,8 +118,9 @@ async function renderTasks(main) {
 
   main.querySelectorAll('.tabs .tab').forEach(btn => {
     btn.addEventListener('click', () => {
-      main.querySelectorAll('.tabs .tab').forEach(t => t.classList.remove('active'));
+      main.querySelectorAll('.tabs .tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
       btn.classList.add('active');
+      btn.setAttribute('aria-selected', 'true');
       currentTab = btn.dataset.tab;
       renderFilteredTasks();
     });

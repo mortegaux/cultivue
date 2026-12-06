@@ -2,6 +2,7 @@ spec:
   - tests/auth.test.js
   - tests/api.test.js
   - tests/migrations.test.js
+  - tests/routing-a11y.test.js
 timeout: 10000
 exit: true
 recursive: true

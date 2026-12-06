@@ -1,6 +1,6 @@
 import { state, SECONDARY_PAGES } from './state.js';
 import { showSetupWizard, showChangePassword, showAuth } from './pages/auth.js';
-import { showMoreSheet } from './components/overlays.js';
+import { showMoreSheet, closeModal, closeDrawer, closeMoreSheet } from './components/overlays.js';
 import { announce, esc, toast } from './utils.js';
 import { renderDashboard } from './pages/dashboard.js';
 import { renderGardensPage, renderGardenDetailPage } from './pages/gardens.js';
@@ -160,11 +160,28 @@ function updateNavHighlight(page) {
   }
 }
 
+// Pages that renderPage() knows how to display (#30). Anything else falls
+// back to the dashboard instead of a blank #main-content.
+const KNOWN_PAGES = new Set([
+  'dashboard', 'gardens', 'locations', 'logs', 'tasks', 'plants',
+  'seeds', 'calendar', 'devices', 'settings', 'garden-detail',
+]);
+
 function routeFromPath() {
+  // Close overlays left open from the previous page on back/forward (#30)
+  if (!document.getElementById('modalBackdrop')?.hidden) closeModal();
+  if (!document.getElementById('drawerBackdrop')?.hidden) closeDrawer();
+  if (!document.getElementById('moreSheetBackdrop')?.hidden) closeMoreSheet();
+
   const path = location.pathname || '/dashboard';
   const parts = path.replace(/^\//, '').split('/');
-  const page = parts[0] || 'dashboard';
+  let page = parts[0] || 'dashboard';
   const id = parts[1] || null;
+  if (!KNOWN_PAGES.has(page)) {
+    // Unknown route: fall back to the dashboard and fix the URL (#30)
+    page = 'dashboard';
+    history.replaceState(null, '', '/dashboard');
+  }
   if (page === 'garden-detail' && id) state.selectedGardenId = id;
   state.currentPage = page;
   updateNavHighlight(page);
@@ -221,6 +238,12 @@ function renderPage() {
       const garden = getSelectedGarden();
       if (garden) runPage(renderGardenDetailPage(main, garden));
       else { state.currentPage = 'dashboard'; runPage(renderDashboard(main)); }
+      break;
+    }
+    default: {
+      // Unknown page state: render the dashboard instead of blank content (#30)
+      state.currentPage = 'dashboard';
+      runPage(renderDashboard(main));
       break;
     }
   }

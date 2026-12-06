@@ -116,11 +116,12 @@ async function renderLogs(main) {
 
     const tabsEl = document.getElementById('metricTabs');
     const defaultMetric = availableMetrics[0]?.id || 'ph';
-    tabsEl.innerHTML = availableMetrics.slice(0, 6).map((m, i) => `<button class="metric-tab ${i === 0 ? 'active' : ''}" role="tab" data-metric="${m.id}" type="button">${esc(m.name)}</button>`).join('');
+    tabsEl.innerHTML = availableMetrics.slice(0, 6).map((m, i) => `<button class="metric-tab ${i === 0 ? 'active' : ''}" role="tab" aria-selected="${i === 0}" data-metric="${m.id}" type="button">${esc(m.name)}</button>`).join('');
     tabsEl.querySelectorAll('.metric-tab').forEach(btn => {
       btn.addEventListener('click', () => {
-        tabsEl.querySelectorAll('.metric-tab').forEach(t => t.classList.remove('active'));
+        tabsEl.querySelectorAll('.metric-tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
         btn.classList.add('active');
+        btn.setAttribute('aria-selected', 'true');
         renderLogsChart(logs, btn.dataset.metric, availableMetrics);
       });
     });

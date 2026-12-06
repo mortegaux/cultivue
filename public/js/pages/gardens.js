@@ -209,11 +209,12 @@ async function renderGardenDetailTab(garden, tab) {
     const availableMetrics = await getAvailableMetrics(garden);
     const tabsEl = document.getElementById('metricTabs');
     const defaultMetric = availableMetrics[0]?.id || 'ph';
-    tabsEl.innerHTML = availableMetrics.slice(0, 6).map((m, i) => `<button class="metric-tab ${i === 0 ? 'active' : ''}" role="tab" data-metric="${m.id}" type="button">${esc(m.name)}</button>`).join('');
+    tabsEl.innerHTML = availableMetrics.slice(0, 6).map((m, i) => `<button class="metric-tab ${i === 0 ? 'active' : ''}" role="tab" aria-selected="${i === 0}" data-metric="${m.id}" type="button">${esc(m.name)}</button>`).join('');
     tabsEl.querySelectorAll('.metric-tab').forEach(btn => {
       btn.addEventListener('click', () => {
-        tabsEl.querySelectorAll('.metric-tab').forEach(t => t.classList.remove('active'));
+        tabsEl.querySelectorAll('.metric-tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
         btn.classList.add('active');
+        btn.setAttribute('aria-selected', 'true');
         renderLogsChart(logs, btn.dataset.metric, availableMetrics);
       });
     });
@@ -226,15 +227,16 @@ async function renderGardenDetailTab(garden, tab) {
         <button class="btn btn-primary" type="button" id="addTaskBtn">+ Add Task</button>
       </div>
       <div class="tabs" style="max-width:300px" role="tablist">
-        <button class="tab active" role="tab" data-tab="active" type="button">Active</button>
-        <button class="tab" role="tab" data-tab="completed" type="button">Completed</button>
+        <button class="tab active" role="tab" aria-selected="true" data-tab="active" type="button">Active</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="completed" type="button">Completed</button>
       </div>
       <div id="tasksList"></div>`;
     document.getElementById('addTaskBtn').addEventListener('click', () => showAddTaskModal(garden.id));
     container.querySelectorAll('.tabs .tab').forEach(btn => {
       btn.addEventListener('click', () => {
-        container.querySelectorAll('.tabs .tab').forEach(t => t.classList.remove('active'));
+        container.querySelectorAll('.tabs .tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
         btn.classList.add('active');
+        btn.setAttribute('aria-selected', 'true');
         renderTasksList(window._tasks, btn.dataset.tab);
       });
     });

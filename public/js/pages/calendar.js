@@ -142,8 +142,8 @@ async function renderCalendarPage(main) {
         <span class="legend-item"><span class="legend-swatch bar-harvest"></span> Harvest</span>
       </div>
 
-      <div class="tabs calendar-filters">
-        ${categories.map(c => `<button class="tab${activeCategory === c ? ' active' : ''}" data-category="${c}" type="button">${categoryLabels[c]}${counts[c] ? ` (${counts[c]})` : ''}</button>`).join('')}
+      <div class="tabs calendar-filters" role="tablist" aria-label="Crop categories">
+        ${categories.map(c => `<button class="tab${activeCategory === c ? ' active' : ''}" role="tab" aria-selected="${activeCategory === c}" data-category="${c}" type="button">${categoryLabels[c]}${counts[c] ? ` (${counts[c]})` : ''}</button>`).join('')}
       </div>
 
       <div id="calendarContainer">${renderGrid()}</div>
@@ -167,7 +167,7 @@ async function renderCalendarPage(main) {
       btn.addEventListener('click', () => {
         activeCategory = btn.dataset.category;
         sessionStorage.setItem('calendarCategory', activeCategory);
-        main.querySelectorAll('.calendar-filters .tab').forEach(t => t.classList.toggle('active', t === btn));
+        main.querySelectorAll('.calendar-filters .tab').forEach(t => { t.classList.toggle('active', t === btn); t.setAttribute('aria-selected', String(t === btn)); });
         document.getElementById('calendarContainer').innerHTML = renderGrid();
         bindGridEvents();
       });
