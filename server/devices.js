@@ -96,11 +96,42 @@ function authenticateApiKey(rawKey) {
 
 // === Sensor Readings ===
 
+// === Retention (#21) ===
+// `sensor_retention_days` (app setting, default 90; <= 0 disables purging)
+// deletes readings older than the window. The purge rides along with
+// ingestion at most once per 6 hours, so self-hosted installs need no cron.
+const PURGE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let _lastPurgeAt = 0;
+
+function getSensorRetentionDays() {
+  const { getSetting } = require('./settings');
+  const raw = getSetting('sensor_retention_days');
+  const days = raw != null && raw !== '' ? Number(raw) : 90;
+  return Number.isFinite(days) ? days : 90;
+}
+
+function purgeExpiredSensorReadings(days) {
+  const retentionDays = days != null ? days : getSensorRetentionDays();
+  if (!(retentionDays > 0)) return 0;
+  // ISO cutoff so string comparison matches the ISO recorded_at values.
+  const cutoff = new Date(Date.now() - retentionDays * 86400000).toISOString();
+  return db.prepare('DELETE FROM sensor_readings WHERE recorded_at < ?').run(cutoff).changes;
+}
+
+function maybePurgeSensorReadings() {
+  const now = Date.now();
+  if (now - _lastPurgeAt < PURGE_INTERVAL_MS) return 0;
+  _lastPurgeAt = now;
+  try { return purgeExpiredSensorReadings(); } catch { return 0; }
+}
+
 function createSensorReading(deviceId, metricId, value, recordedAt) {
   const id = uuidv4();
   const now = new Date().toISOString();
   db.prepare('INSERT INTO sensor_readings (id, device_id, metric_id, value, recorded_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     .run(id, deviceId, metricId, value, recordedAt || now, now);
+
+  maybePurgeSensorReadings();
 
   // Check metric thresholds & trigger webhooks
   try {
@@ -131,4 +162,5 @@ module.exports = {
   listDevices, getDevice, createDevice, updateDevice, deleteDevice,
   createApiKey, listApiKeys, deleteApiKey, authenticateApiKey,
   createSensorReading, getSensorReadings,
+  purgeExpiredSensorReadings, getSensorRetentionDays,
 };

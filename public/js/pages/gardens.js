@@ -3,7 +3,7 @@ import { state } from '../state.js';
 import { getGardenCategory, CATEGORY_COLORS, CATEGORY_ICONS, esc, getGardenTypeDisplay, daysAgo, getAvailableMetrics, formatDateTime, formatDate, toast, SYSTEM_TYPES, PLANT_TYPES } from '../utils.js';
 import { toDisplayNumber, displayUnit } from '../units.js';
 import { showAddPlantModal, renderPlantsGrid } from './plants.js';
-import { showAddLogModal, renderLogsChart, renderLogsList } from './logs.js';
+import { showAddLogModal, renderLogsChart, renderLogsList, getSensorSeries } from './logs.js';
 import { showAddTaskModal, renderTasksList } from './tasks.js';
 import { showModal, closeModal } from '../components/overlays.js';
 
@@ -210,16 +210,23 @@ async function renderGardenDetailTab(garden, tab) {
     const tabsEl = document.getElementById('metricTabs');
     const defaultMetric = availableMetrics[0]?.id || 'ph';
     tabsEl.innerHTML = availableMetrics.slice(0, 6).map((m, i) => `<button class="metric-tab ${i === 0 ? 'active' : ''}" role="tab" aria-selected="${i === 0}" data-metric="${m.id}" type="button">${esc(m.name)}</button>`).join('');
+
+    // Overlay downsampled sensor telemetry for the selected metric (#21).
+    const renderChartForMetric = async (metricId) => {
+      const series = await getSensorSeries(garden.id, metricId);
+      renderLogsChart(logs, metricId, availableMetrics, series);
+    };
+
     tabsEl.querySelectorAll('.metric-tab').forEach(btn => {
       btn.addEventListener('click', () => {
         tabsEl.querySelectorAll('.metric-tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
         btn.classList.add('active');
         btn.setAttribute('aria-selected', 'true');
-        renderLogsChart(logs, btn.dataset.metric, availableMetrics);
+        renderChartForMetric(btn.dataset.metric);
       });
     });
 
-    renderLogsChart(logs, defaultMetric, availableMetrics);
+    renderChartForMetric(defaultMetric);
     renderLogsList(logs, availableMetrics);
   } else if (tab === 'tasks') {
     container.innerHTML = `

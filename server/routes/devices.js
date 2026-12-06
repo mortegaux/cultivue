@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const db = require('../database');
 const V = require('../validate');
 const { requireAuth, requireAdmin } = require('../auth');
 const { logAudit } = require('../audit');
@@ -142,6 +143,68 @@ router.get('/sensor/readings/:deviceId', requireAuth, (req, res) => {
   const offset = V.int(req.query.offset, 0, 100000) || 0;
   const metricId = V.str(req.query.metric_id, 100);
   res.json(getSensorReadings(req.params.deviceId, limit, offset, metricId));
+});
+
+// === Garden sensor time series (downsampled) (#21) ===
+// Buckets sensor_readings from all of a garden's devices into evenly spaced
+// intervals and returns per-bucket averages, so charts stay readable no
+// matter how much telemetry the devices produce.
+router.get('/gardens/:gardenId/sensor-series', requireAuth, (req, res) => {
+  if (!V.isUUID(req.params.gardenId)) return res.status(400).json({ error: 'Invalid ID' });
+  const metricId = V.reqStr(req.query.metric_id, 100);
+  if (!metricId) return res.status(400).json({ error: 'metric_id is required' });
+
+  let fromIso = null;
+  let toIso = null;
+  if (req.query.from) {
+    const d = new Date(req.query.from);
+    if (Number.isNaN(d.getTime())) return res.status(400).json({ error: 'from is not a valid date' });
+    fromIso = d.toISOString();
+  }
+  if (req.query.to) {
+    const d = new Date(req.query.to);
+    if (Number.isNaN(d.getTime())) return res.status(400).json({ error: 'to is not a valid date' });
+    // Bare YYYY-MM-DD means end of that day.
+    toIso = new Date(d.getTime() + (/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to)) ? 86399999 : 0)).toISOString();
+  }
+
+  const params = [req.params.gardenId, metricId];
+  const conditions = ['device_id IN (SELECT id FROM devices WHERE garden_id = ?)', 'metric_id = ?'];
+  if (fromIso) { conditions.push('recorded_at >= ?'); params.push(fromIso); }
+  if (toIso) { conditions.push('recorded_at <= ?'); params.push(toIso); }
+  const fullWhere = conditions.join(' AND ');
+
+  const range = db.prepare(
+    `SELECT MIN(recorded_at) AS min_at, MAX(recorded_at) AS max_at FROM sensor_readings WHERE ${fullWhere}`
+  ).get(...params);
+  if (!range || !range.min_at) return res.json([]);
+
+  const startMs = fromIso ? Math.min(new Date(fromIso).getTime(), new Date(range.min_at).getTime()) : new Date(range.min_at).getTime();
+  const endMs = toIso ? Math.max(new Date(toIso).getTime(), new Date(range.max_at).getTime()) : Math.max(Date.now(), new Date(range.max_at).getTime());
+  const spanMs = Math.max(endMs - startMs, 60000);
+
+  // Default bucket count: roughly hourly points, clamped to 24-96.
+  let buckets = V.int(req.query.buckets, 1, 500);
+  if (!buckets) buckets = Math.min(96, Math.max(24, Math.ceil(spanMs / 3600000)));
+  const bucketSec = Math.max(Math.round(spanMs / buckets / 1000), 60);
+  const startEpoch = Math.floor(startMs / 1000);
+
+  // CAST to INTEGER keeps SQLite's division integral — otherwise fractional
+  // bucket ids would give every reading its own bucket.
+  const rows = db.prepare(`
+    SELECT CAST((CAST(strftime('%s', recorded_at) AS INTEGER) - ?) / ? AS INTEGER) AS bucket,
+           AVG(value) AS value, COUNT(*) AS samples
+    FROM sensor_readings
+    WHERE ${fullWhere}
+    GROUP BY bucket
+    ORDER BY bucket
+  `).all(startEpoch, bucketSec, ...params);
+
+  res.json(rows.map(r => ({
+    t: new Date((startEpoch + r.bucket * bucketSec) * 1000).toISOString(),
+    value: r.value,
+    samples: r.samples,
+  })));
 });
 
 module.exports = router;

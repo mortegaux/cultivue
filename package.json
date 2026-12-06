@@ -28,8 +28,8 @@
   "scripts": {
     "start": "node server/index.js",
     "lint": "eslint server public/js/app.js public/js/api.js public/js/state.js public/js/utils.js public/js/units.js public/js/components public/js/pages",
-    "test": "mocha tests/auth.test.js tests/api.test.js tests/migrations.test.js tests/calendar-plant.test.js tests/stage-capitalization.test.js tests/garden-types-accordion.test.js tests/recurring-tasks.test.js tests/units.test.js tests/routing-a11y.test.js --timeout 10000 --exit",
-    "test:coverage": "c8 --reporter=text --reporter=html mocha tests/auth.test.js tests/api.test.js tests/migrations.test.js tests/calendar-plant.test.js tests/stage-capitalization.test.js tests/garden-types-accordion.test.js tests/recurring-tasks.test.js tests/units.test.js tests/routing-a11y.test.js --timeout 10000 --exit"
+    "test": "mocha tests/auth.test.js tests/api.test.js tests/migrations.test.js tests/calendar-plant.test.js tests/stage-capitalization.test.js tests/garden-types-accordion.test.js tests/recurring-tasks.test.js tests/units.test.js tests/routing-a11y.test.js tests/iot-webhooks.test.js --timeout 10000 --exit",
+    "test:coverage": "c8 --reporter=text --reporter=html mocha tests/auth.test.js tests/api.test.js tests/migrations.test.js tests/calendar-plant.test.js tests/stage-capitalization.test.js tests/garden-types-accordion.test.js tests/recurring-tasks.test.js tests/units.test.js tests/routing-a11y.test.js tests/iot-webhooks.test.js --timeout 10000 --exit"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

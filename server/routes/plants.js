@@ -7,6 +7,7 @@ const V = require('../validate');
 const { requireAuth } = require('../auth');
 const { logAudit } = require('../audit');
 const { getClientIP, recordExists, csvCell } = require('../middleware/helpers');
+const { fireWebhook } = require('../webhooks');
 
 const router = express.Router();
 
@@ -76,9 +77,24 @@ router.put('/plants/:id', requireAuth, (req, res) => {
     }
   }
 
+  const prev = db.prepare('SELECT current_stage, garden_id FROM plants WHERE id=?').get(req.params.id);
+
   const result = db.prepare(`UPDATE plants SET name=?, plant_type=?, species=?, seeded_date=?, transplanted_date=?, current_stage=?, notes=?, harvest_date=?, yield_amount=?, is_active=?, initial_ph=?, initial_ppm=?, seed_id=? WHERE id=?`)
     .run(name, plant_type, species, seeded_date, transplanted_date, current_stage, notes, harvest_date, yield_amount, is_active, initial_ph, initial_ppm, seed_id, req.params.id);
   if (result.changes === 0) return res.status(404).json({ error: 'Not found' });
+
+  // Fire-and-forget harvest webhook when a plant enters the harvest stage (#21).
+  // Delivery failures are logged in webhook_logs and must not block the response.
+  if (current_stage === 'harvest' && prev && prev.current_stage !== 'harvest') {
+    fireWebhook('harvest', {
+      plant_id: req.params.id,
+      garden_id: prev.garden_id,
+      name,
+      species,
+      harvest_date: harvest_date || null,
+      timestamp: new Date().toISOString(),
+    }).catch(() => { /* logged in webhook_logs */ });
+  }
 
   logAudit(req.user, 'update', 'plant', req.params.id, `Updated plant "${name}"`, getClientIP(req));
   res.json({ success: true });

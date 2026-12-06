@@ -117,16 +117,23 @@ async function renderLogs(main) {
     const tabsEl = document.getElementById('metricTabs');
     const defaultMetric = availableMetrics[0]?.id || 'ph';
     tabsEl.innerHTML = availableMetrics.slice(0, 6).map((m, i) => `<button class="metric-tab ${i === 0 ? 'active' : ''}" role="tab" aria-selected="${i === 0}" data-metric="${m.id}" type="button">${esc(m.name)}</button>`).join('');
+
+    // Overlay downsampled sensor telemetry for the selected metric (#21).
+    const renderChartForMetric = async (metricId) => {
+      const series = await getSensorSeries(g.id, metricId, from, to);
+      renderLogsChart(logs, metricId, availableMetrics, series);
+    };
+
     tabsEl.querySelectorAll('.metric-tab').forEach(btn => {
       btn.addEventListener('click', () => {
         tabsEl.querySelectorAll('.metric-tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
         btn.classList.add('active');
         btn.setAttribute('aria-selected', 'true');
-        renderLogsChart(logs, btn.dataset.metric, availableMetrics);
+        renderChartForMetric(btn.dataset.metric);
       });
     });
 
-    renderLogsChart(logs, defaultMetric, availableMetrics);
+    renderChartForMetric(defaultMetric);
     renderLogsList(logs, availableMetrics);
   }
 
@@ -136,7 +143,22 @@ async function renderLogs(main) {
   }
 }
 
-function renderLogsChart(logs, metric, availableMetrics) {
+// Cached sensor-series fetcher (#21): keyed by garden+metric+range so metric
+// tab switches don't re-fetch. Sensor data is optional; failures degrade to
+// an empty overlay rather than breaking the chart.
+const _sensorSeriesCache = new Map();
+async function getSensorSeries(gardenId, metricId, from, to) {
+  const key = `${gardenId}:${metricId}:${from || ''}:${to || ''}`;
+  if (_sensorSeriesCache.has(key)) return _sensorSeriesCache.get(key);
+  let series;
+  try {
+    series = await API.getGardenSensorSeries(gardenId, { metricId, from, to });
+  } catch { series = []; }
+  _sensorSeriesCache.set(key, series);
+  return series;
+}
+
+function renderLogsChart(logs, metric, availableMetrics, sensorSeries) {
   const canvas = document.getElementById('logsChart');
   if (!canvas) return;
   if (state.logsChart) { state.logsChart.destroy(); state.logsChart = null; }
@@ -159,7 +181,21 @@ function renderLogsChart(logs, metric, availableMetrics) {
   const colors = { ph: '#0ea5e9', ppm: '#10b981', water_temp: '#f59e0b' };
   const color = colors[metric] || '#8b5cf6';
 
-  const datasets = [{ label: metricDef?.name || metric, data: valid.map(l => toDisplayNumber(getData(l), metricDef)), borderColor: color, backgroundColor: color + '18', fill: true, tension: 0.3, pointRadius: 4, pointBackgroundColor: color }];
+  // Optional downsampled sensor telemetry (#21). When present, the chart
+  // switches to a true time axis so log entries and sensor averages line up.
+  const sensorPoints = (sensorSeries || []).map(p => ({ x: new Date(p.t).getTime(), y: toDisplayNumber(p.value, metricDef) }));
+  const useTimeAxis = sensorPoints.length > 0;
+
+  const datasets = [{
+    label: metricDef?.name || metric,
+    data: useTimeAxis
+      ? valid.map(l => ({ x: new Date(l.timestamp).getTime(), y: toDisplayNumber(getData(l), metricDef) }))
+      : valid.map(l => toDisplayNumber(getData(l), metricDef)),
+    borderColor: color, backgroundColor: color + '18', fill: true, tension: 0.3, pointRadius: 4, pointBackgroundColor: color,
+  }];
+  if (useTimeAxis) {
+    datasets.push({ label: 'Sensor avg', data: sensorPoints, borderColor: '#8b5cf6', backgroundColor: 'transparent', fill: false, tension: 0.3, pointRadius: 2, borderDash: [6, 4] });
+  }
 
   // Add ideal range band if available (converted to display units)
   const annotations = {};
@@ -173,9 +209,16 @@ function renderLogsChart(logs, metric, availableMetrics) {
   const tz = getTz();
   state.logsChart = new Chart(canvas, {
     type: 'line',
-    data: { labels: valid.map(l => new Date(l.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(tz ? { timeZone: tz } : {}) })), datasets },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
-      scales: { x: { grid: { display: false } }, y: { grid: { color: 'rgba(0,0,0,0.05)' }, title: { display: !!displayUnit(metricDef), text: displayUnit(metricDef) } } } }
+    data: useTimeAxis
+      ? { datasets }
+      : { labels: valid.map(l => new Date(l.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(tz ? { timeZone: tz } : {}) })), datasets },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: useTimeAxis } },
+      scales: {
+        x: useTimeAxis
+          ? { type: 'linear', grid: { display: false }, ticks: { maxTicksLimit: 8, callback: v => new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(tz ? { timeZone: tz } : {}) }) } }
+          : { grid: { display: false } },
+        y: { grid: { color: 'rgba(0,0,0,0.05)' }, title: { display: !!displayUnit(metricDef), text: displayUnit(metricDef) } },
+      } }
   });
 }
 
@@ -288,4 +331,4 @@ async function showAddLogModal(garden) {
 }
 
 
-export { renderLogs, renderLogsChart, renderLogsList, showAddLogModalGlobal, showAddLogModal };
+export { renderLogs, renderLogsChart, renderLogsList, showAddLogModalGlobal, showAddLogModal, getSensorSeries };

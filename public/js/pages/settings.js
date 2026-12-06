@@ -31,6 +31,9 @@ async function renderSettings(main) {
   try { settings = await API.getSettings(); } catch { /* ok */ }
 
   const initials = (state.user?.display_name || '?').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  // 0 means "keep forever"; only fall back to the default when unset.
+  const retentionVal = settings.sensor_retention_days != null && settings.sensor_retention_days !== ''
+    ? Number(settings.sensor_retention_days) : 90;
 
   main.innerHTML = `
     <header class="page-header"><div><h1>Settings</h1></div></header>
@@ -107,12 +110,12 @@ async function renderSettings(main) {
         <div class="settings-section-body" id="usersList"><div class="settings-item"><div class="loading-text">Loading...</div></div></div>
       </section>
 
-      <section class="settings-section" aria-label="Devices" style="opacity:0.5">
+      <section class="settings-section" aria-label="Devices">
         <div class="settings-section-header">
           <span class="material-symbols-outlined">sensors</span> Devices & Sensors
-          <span class="badge badge-gray" style="margin-left:auto">Coming Soon</span>
+          <button class="btn btn-primary btn-sm section-action" type="button" id="createDeviceBtn">+ Add</button>
         </div>
-        <div class="settings-section-body"><div class="settings-item"><div class="settings-item-desc">Device and sensor integrations are not yet available.</div></div></div>
+        <div class="settings-section-body" id="devicesList"><div class="settings-item"><div class="loading-text">Loading...</div></div></div>
       </section>
 
       <section class="settings-section" aria-label="Webhooks">
@@ -136,6 +139,16 @@ async function renderSettings(main) {
             <div style="display:flex;gap:8px">
               <input class="form-input" id="perenualKeyInput" type="password" value="" style="width:240px" placeholder="${settings.perenual_api_key_configured ? 'Configured (enter new key to replace)' : 'Enter API key'}" autocomplete="off">
               <button class="btn btn-secondary btn-sm" type="button" id="savePerenualKey">Save</button>
+            </div>
+          </div>
+          <div class="settings-item">
+            <div>
+              <div class="settings-item-label">Sensor Data Retention</div>
+              <div class="settings-item-desc">Days to keep sensor readings before automatic purging (0 = keep forever)</div>
+            </div>
+            <div style="display:flex;gap:8px">
+              <input class="form-input" id="sensorRetentionInput" type="number" min="0" max="3650" style="width:120px" value="${retentionVal}" aria-label="Sensor retention days">
+              <button class="btn btn-secondary btn-sm" type="button" id="saveRetention">Save</button>
             </div>
           </div>
         </div>
@@ -210,6 +223,8 @@ async function renderSettings(main) {
     loadUsersPanel();
     loadAuditPanel();
     loadGardenTypesSettings();
+    loadDevicesPanel();
+    document.getElementById('createDeviceBtn').addEventListener('click', showCreateDeviceModal);
     document.getElementById('settingsGardenTypes').addEventListener('click', async (e) => {
       // 1. Container / category toggle switch clicked
       const catToggle = e.target.closest('[data-toggle-category]');
@@ -299,6 +314,15 @@ async function renderSettings(main) {
         input.placeholder = val ? 'Configured (enter new key to replace)' : 'Enter API key';
         toast(val ? 'Perenual API key saved' : 'Perenual API key cleared');
       } catch { toast('Failed to save API key', 'error'); }
+    });
+    document.getElementById('saveRetention')?.addEventListener('click', async () => {
+      const input = document.getElementById('sensorRetentionInput');
+      const days = Math.max(0, Math.min(3650, parseInt(input.value, 10) || 0));
+      try {
+        await API.updateSetting('sensor_retention_days', days, 'number');
+        input.value = days;
+        toast(days === 0 ? 'Sensor data kept forever' : `Sensor retention set to ${days} days`);
+      } catch { toast('Failed to save retention setting', 'error'); }
     });
   }
 }

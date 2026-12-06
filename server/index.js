@@ -19,6 +19,7 @@ const plantsRoutes = require('./routes/plants');
 const devicesRoutes = require('./routes/devices');
 const webhooksRoutes = require('./routes/webhooks');
 const calendarRoutes = require('./routes/calendar');
+const { startTaskDueNotifier } = require('./taskDueNotices');
 
 const app = express();
 
@@ -108,6 +109,7 @@ if (require.main === module) {
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`CultiVue running on http://localhost:${PORT}`);
   });
+  startTaskDueNotifier(); // #21: fires task_due webhooks for due tasks
   const shutdown = () => {
     server.close(() => {
       try { db.close(); } catch { /* ok */ }

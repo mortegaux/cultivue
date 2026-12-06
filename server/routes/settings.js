@@ -12,7 +12,7 @@ const router = express.Router();
 
 const ALLOWED_SETTINGS = new Set([
   'app_name', 'default_units', 'timezone', 'usda_zone', 'perenual_api_key',
-  'theme', 'accent_color', 'custom_accent'
+  'theme', 'accent_color', 'custom_accent', 'sensor_retention_days'
 ]);
 
 router.get('/settings', requireAuth, (req, res) => {

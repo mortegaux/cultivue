@@ -163,6 +163,16 @@ function signPayload(payload, secret) {
   return crypto.createHmac('sha256', secret).update(JSON.stringify(payload)).digest('hex');
 }
 
+// Exponential backoff between webhook delivery retries (#21). Production
+// base is 1s (1s, 2s, 4s, ... capped at 30s); tests use 1ms so the suite
+// stays fast. Exported for unit testing.
+const BACKOFF_CAP_MS = 30000;
+function backoffDelayMs(attempt, baseMs) {
+  const base = baseMs != null ? baseMs : (process.env.NODE_ENV === 'test' ? 1 : 1000);
+  return Math.min(base * 2 ** attempt, BACKOFF_CAP_MS);
+}
+function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+
 async function fireWebhook(event, payload) {
   const webhooks = db.prepare('SELECT * FROM webhooks WHERE is_active=1 AND events LIKE ?')
     .all(`%${event}%`)
@@ -183,6 +193,7 @@ async function fireWebhook(event, payload) {
 
     const bodyStr = JSON.stringify(payload);
     for (let attempt = 0; attempt < maxRetries && !success; attempt++) {
+      if (attempt > 0) await sleep(backoffDelayMs(attempt - 1));
       try {
         const headers = { 'Content-Type': 'application/json', 'X-Webhook-Event': event };
         const signature = signPayload(payload, wh.secret);
@@ -207,5 +218,5 @@ module.exports = {
   VALID_EVENTS,
   listWebhooks, getWebhook, getWebhookRaw, createWebhook, updateWebhook, deleteWebhook,
   getWebhookLogs, fireWebhook, isWebhookUrlAllowed, resolveAndValidateWebhookUrl,
-  sendPinnedJsonRequest, sanitizeWebhook,
+  sendPinnedJsonRequest, sanitizeWebhook, backoffDelayMs,
 };

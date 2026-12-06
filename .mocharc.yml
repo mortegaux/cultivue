@@ -3,6 +3,7 @@ spec:
   - tests/api.test.js
   - tests/migrations.test.js
   - tests/routing-a11y.test.js
+  - tests/iot-webhooks.test.js
 timeout: 10000
 exit: true
 recursive: true

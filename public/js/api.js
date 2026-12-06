@@ -139,6 +139,14 @@ const API = {
     if (metricId) url += `&metric_id=${encodeURIComponent(metricId)}`;
     return this.request('GET', url);
   },
+  getGardenSensorSeries(gardenId, { metricId, from, to, buckets } = {}) {
+    const qs = new URLSearchParams();
+    if (metricId) qs.set('metric_id', metricId);
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
+    if (buckets) qs.set('buckets', buckets);
+    return this.request('GET', `/api/gardens/${gardenId}/sensor-series?${qs.toString()}`);
+  },
 
   // Webhooks
   getWebhooks() { return this.request('GET', '/api/webhooks'); },

@@ -143,9 +143,15 @@ async function showDeviceKeysModal(deviceId) {
           <input type="text" readonly class="form-input" value="${esc(res.raw_key)}" onclick="this.select()">
         </div>
         <div class="modal-actions">
-          <button type="button" class="btn btn-primary" onclick="closeModal(); showDeviceKeysModal('${deviceId}')">Done</button>
+          <button type="button" class="btn btn-primary" id="doneKeysBtn">Done</button>
         </div>
       `);
+      // Bound via addEventListener — an inline onclick here would reference
+      // module-scoped functions that are not on window and silently throw.
+      document.getElementById('doneKeysBtn').addEventListener('click', () => {
+        closeModal();
+        showDeviceKeysModal(deviceId);
+      });
       toast('API key generated');
     } catch (err) {
       toast(err.message, 'error');
