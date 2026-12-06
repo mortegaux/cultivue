@@ -12,7 +12,10 @@ import { renderSeeds } from './pages/seeds.js';
 import { renderCalendarPage } from './pages/calendar.js';
 import { renderDevicesPage } from './pages/devices.js';
 import { renderSettings } from './pages/settings.js';
-import { getSelectedGarden } from './app.js';
+
+function getSelectedGarden() {
+  return state.gardens.find(g => g.id === state.selectedGardenId) || null;
+}
 
 // === Init ===
 document.addEventListener('DOMContentLoaded', async () => {
