@@ -173,6 +173,51 @@ describe('Auth', function () {
       assert.ok(!listRes.body.some(u => u.id === regularUserId));
     });
   });
+
+  // User creation races and missing admin targets (#28)
+  describe('User creation races and missing targets', function () {
+    it('never 500s on concurrent duplicate usernames', async function () {
+      const adminCookie = await getAdminCookie();
+      const payload = { username: 'racetwin', display_name: 'Race Twin', password: 'Password123' };
+      const [a, b] = await Promise.all([
+        request.post('/api/admin/users').set('Cookie', adminCookie).send(payload),
+        request.post('/api/admin/users').set('Cookie', adminCookie).send(payload),
+      ]);
+      const statuses = [a.status, b.status].sort();
+      assert.deepStrictEqual(statuses, [201, 400]);
+      for (const r of [a, b]) {
+        if (r.status !== 201) {
+          assert.ok(r.body.error, 'error message present');
+          assert.doesNotMatch(r.body.error, /UNIQUE constraint|Unexpected error|SQLITE/i);
+        }
+      }
+      // Cleanup the winner
+      const winner = a.status === 201 ? a : b;
+      await request.delete(`/api/admin/users/${winner.body.id}`).set('Cookie', adminCookie);
+    });
+
+    it('returns 400 with a clean message for a sequential duplicate username', async function () {
+      const adminCookie = await getAdminCookie();
+      await request.post('/api/admin/users').set('Cookie', adminCookie)
+        .send({ username: 'dupcheck', display_name: 'Dup Check', password: 'Password123' });
+      const res = await request.post('/api/admin/users').set('Cookie', adminCookie)
+        .send({ username: 'dupcheck', display_name: 'Dup Check', password: 'Password123' });
+      assert.strictEqual(res.status, 400);
+      assert.strictEqual(res.body.error, 'Username already taken');
+      const list = await request.get('/api/admin/users').set('Cookie', adminCookie);
+      const u = list.body.find(x => x.username === 'dupcheck');
+      if (u) await request.delete(`/api/admin/users/${u.id}`).set('Cookie', adminCookie);
+    });
+
+    it('returns 404 for missing targets on active/reset-password routes', async function () {
+      const adminCookie = await getAdminCookie();
+      const fakeId = '00000000-0000-4000-8000-000000000000';
+      const a = await request.patch(`/api/admin/users/${fakeId}/active`).set('Cookie', adminCookie).send({ is_active: false });
+      assert.strictEqual(a.status, 404);
+      const b = await request.post(`/api/admin/users/${fakeId}/reset-password`).set('Cookie', adminCookie).send({ password: 'Password123' });
+      assert.strictEqual(b.status, 404);
+    });
+  });
 });
 
 // Helpers

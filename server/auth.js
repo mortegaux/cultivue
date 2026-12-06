@@ -88,7 +88,15 @@ async function setupAdmin(usernameStr, displayName, password) {
 
     return { user: { id: res.user.id, username: usernameStr, display_name: displayName, is_admin: true } };
   } catch (err) {
-    return { error: err.message || 'Setup failed' };
+    // Same duplicate-username normalization as createUser (#28): a
+    // double-submitted wizard can race past the hasUsers() check.
+    const msg = (err && err.message) || '';
+    if ((err && err.code === 'SQLITE_CONSTRAINT_UNIQUE') ||
+        /UNIQUE constraint failed/i.test(msg) ||
+        /username is already taken/i.test(msg)) {
+      return { error: 'Username already taken' };
+    }
+    return { error: msg || 'Setup failed' };
   }
 }
 
@@ -128,7 +136,18 @@ async function createUser(usernameStr, displayName, password, isAdmin = false, m
 
     return { user: { id: res.user.id, username: usernameStr, display_name: displayName, is_admin: isAdmin } };
   } catch (err) {
-    return { error: err.message || 'Failed to create user' };
+    // Concurrent duplicate usernames (#28): the pre-check above can pass for
+    // two simultaneous requests, and the loser trips the unique constraint
+    // after the async signup work. Normalize every flavor of that failure
+    // (raw SQLITE_CONSTRAINT_UNIQUE, better-auth's wrapped message) to the
+    // same clean 400-series error instead of leaking internals or a 500.
+    const msg = (err && err.message) || '';
+    if ((err && err.code === 'SQLITE_CONSTRAINT_UNIQUE') ||
+        /UNIQUE constraint failed/i.test(msg) ||
+        /username is already taken/i.test(msg)) {
+      return { error: 'Username already taken' };
+    }
+    return { error: msg || 'Failed to create user' };
   }
 }
 
